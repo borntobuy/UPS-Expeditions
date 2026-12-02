@@ -48,6 +48,11 @@ function alertMsg(html, kind = 'err', ttl = 0) {
 
 async function loadStatus() {
   const s = (state.status = await api('/api/status'));
+  if ($('#proRecipients')) {
+    $('#proRecipients').checked = s.proRecipients !== false;
+    const q = document.querySelector('#quoteForm [name=pro]');
+    if (q && !state.quoteProInit) { q.checked = s.proRecipients !== false; state.quoteProInit = true; }
+  }
   $('#quitBtn').hidden = s.hosted;
   $('#logoutBtn').hidden = !s.authEnabled;
   const badge = $('#envBadge');
@@ -426,6 +431,16 @@ $('#selectAll').addEventListener('change', (e) => {
   render();
 });
 $('#hideShipped').addEventListener('change', render);
+$('#proRecipients').addEventListener('change', async (e) => {
+  try {
+    await api('/api/settings', { method: 'POST', body: { proRecipients: e.target.checked } });
+    state.rates = {}; // les tarifs changent (surtaxe résidentielle) : à recalculer
+    render();
+  } catch (err) {
+    e.target.checked = !e.target.checked;
+    alert(err.message);
+  }
+});
 $('#refreshBtn').addEventListener('click', loadOrders);
 
 // ---------------- Tarifs ----------------

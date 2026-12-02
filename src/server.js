@@ -65,6 +65,13 @@ function etsyWarnings() {
   return [];
 }
 
+app.post('/api/settings', (req, res) => {
+  update('settings', {}, (s) => {
+    if (typeof req.body?.proRecipients === 'boolean') s.proRecipients = req.body.proRecipients;
+  });
+  res.json({ proRecipients: ups.proRecipients() });
+});
+
 app.get('/api/status', (req, res) => {
   const platforms = Object.fromEntries(
     Object.entries(PLATFORMS).map(([k, m]) => [
@@ -91,6 +98,7 @@ app.get('/api/status', (req, res) => {
     shipperOk: Boolean(config.shipper.line1 && config.shipper.phone),
     labelFormat: config.ups.labelFormat,
     platforms,
+    proRecipients: ups.proRecipients(),
     etsyQuota: config.mock ? null : etsy.quotaInfo(),
     warnings: config.mock ? [] : [...(ebay.configured() ? ebay.diagnose() : []), ...etsyWarnings()],
     presets: load('presets', DEFAULT_PRESETS),

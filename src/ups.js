@@ -1,7 +1,11 @@
 // Client API UPS (OAuth client credentials, Rating "Shop", Shipping, Void)
 import { randomUUID } from 'node:crypto';
 import { config } from './config.js';
+import { load } from './store.js';
 import { needsCustoms, normalizeState, serviceName } from './zones.js';
+
+/** Réglage « destinataires professionnels » (activé par défaut) : pas d'indicateur résidentiel, donc pas de surtaxe résidentielle */
+export const proRecipients = () => load('settings', {}).proRecipients !== false;
 
 const base = () =>
   config.ups.env === 'production' ? 'https://onlinetools.ups.com' : 'https://wwwcie.ups.com';
@@ -125,7 +129,7 @@ function shipToParty(o) {
     Name: cut(a.company || a.name, 35),
     AttentionName: cut(a.name, 35),
     Phone: { Number: digits(a.phone || config.shipper.phone) },
-    Address: { ...address(a), ...(a.residential === false ? {} : { ResidentialAddressIndicator: '' }) },
+    Address: { ...address(a), ...((typeof a.residential === 'boolean' ? !a.residential : proRecipients()) ? {} : { ResidentialAddressIndicator: '' }) },
   };
   if (a.email) p.EMailAddress = cut(a.email, 50);
   return p;
