@@ -162,6 +162,14 @@ const byKey = (k) => state.orders.find((o) => o.key === k);
 const isDone = (o) => Boolean(o.shipment || o.handled);
 const visible = () => state.orders.filter((o) => !($('#hideShipped').checked && isDone(o) && !state.sessionShipped.includes(o.key)));
 
+// poids volumétrique UPS : L×l×H / 5000, sur les dimensions arrondies au cm supérieur (comme envoyées à UPS)
+const volKg = (l, w, h) => {
+  const up = (n) => Math.max(1, Math.ceil(Number(String(n).replace(',', '.'))));
+  l = Number(String(l).replace(',', '.')); w = Number(String(w).replace(',', '.')); h = Number(String(h).replace(',', '.'));
+  return l > 0 && w > 0 && h > 0 ? (up(l) * up(w) * up(h)) / 5000 : null;
+};
+const fmt2 = (n) => n.toFixed(2).replace('.', ',');
+
 function field(key, name, label, value, attrs = '', cls = '') {
   return `<label class="f ${cls}"><span>${label}</span><input data-k="${esc(key)}" data-p="${name}" value="${esc(value)}" ${attrs}></label>`;
 }
@@ -251,14 +259,15 @@ function resultHtml(o) {
     .join('');
   const cur = r.rates.find((x) => x.code === r.code);
   const realW = Number(o.parcel.weight);
-  const volW = (Number(o.parcel.length) * Number(o.parcel.width) * Number(o.parcel.height)) / 5000;
+  const volW = volKg(o.parcel.length, o.parcel.width, o.parcel.height) ?? 0;
   const bw = cur?.billingWeight;
   const weightInfo = bw
-    ? `<span class="tag ${bw > realW * 1.2 ? 'warn' : ''}" title="Poids réel ${realW} kg · volumétrique ${volW.toFixed(1)} kg (L×l×H/5000)">Facturé sur ${bw} ${esc(cur.billingUnit === 'KGS' ? 'kg' : cur.billingUnit)}</span>`
+    ? `<span class="tag ${bw > realW * 1.2 ? 'warn' : ''}" title="Poids réel ${realW} kg · volumétrique ${fmt2(volW)} kg (L×l×H/5000)">Facturé sur ${bw} ${esc(cur.billingUnit === 'KGS' ? 'kg' : cur.billingUnit)}</span>`
     : '';
   const pubInfo = cur?.negotiated && cur.publishedTotal && cur.publishedTotal !== cur.total
     ? `<span class="muted">public : ${fmt(cur.publishedTotal, cur.currency)}</span>` : '';
-  return `<select data-service="${esc(o.key)}" aria-label="Service UPS">${opts}</select>${weightInfo}${pubInfo}
+  const volInfo = volW ? `<span class="tag" title="L×l×H / 5000, dimensions arrondies au cm supérieur">Poids volumétrique : ${fmt2(volW)} kg</span>` : '';
+  return `<select data-service="${esc(o.key)}" aria-label="Service UPS">${opts}</select>${volInfo}${weightInfo}${pubInfo}
     <span class="tag ${r.code !== r.defaultCode ? 'warn' : ''}">${r.code !== r.defaultCode ? 'Choix manuel' : esc(r.rule)}</span>
     ${r.warning ? `<span class="tag warn">${esc(r.warning)}</span>` : ''}
     ${err ? `<span class="error">${esc(err)}</span>` : ''}`;
@@ -716,6 +725,7 @@ $('#quoteForm').addEventListener('submit', async (ev) => {
         <td><button type="button" class="btn small" data-create="${esc(x.code)}">Créer l'envoi</button></td></tr>`;
     }).join('');
     out.innerHTML = `${r.warning ? `<p class="warn">${esc(r.warning)}</p>` : ''}
+      ${volKg(body.length, body.width, body.height) ? `<p class="muted">Poids volumétrique : <strong>${fmt2(volKg(body.length, body.width, body.height))} kg</strong> (poids réel : ${esc(String(body.weight).replace('.', ','))} kg)</p>` : ''}
       <table class="quote-table">${rows}</table>
       <p class="muted">★ = service retenu automatiquement par l'application pour cette destination. Estimation : aucune étiquette créée.</p>`;
   } catch (e) {
