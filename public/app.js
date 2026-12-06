@@ -216,7 +216,7 @@ function cardHtml(o) {
       <label class="f"><span>Devise</span><select data-k="${esc(o.key)}" data-p="currency">
         ${['EUR', 'USD', 'GBP', 'CAD', 'CHF', 'AUD'].map((c) => `<option ${p.currency === c ? 'selected' : ''}>${c}</option>`).join('')}
       </select></label>
-      <label class="f"><span>Assurer</span><input type="checkbox" data-k="${esc(o.key)}" data-p="insure" ${p.insure === true || p.insure === 'true' ? 'checked' : ''} title="Assure le colis à la valeur déclarée (surcoût UPS inclus dans le tarif)"></label>
+      <label class="f"><span>Assurer</span><input type="checkbox" data-k="${esc(o.key)}" data-p="insure" ${p.insure === true || p.insure === 'true' ? 'checked' : ''} title="Assure le colis à la valeur déclarée via Figural (frais séparés, déclarés après création de l'étiquette)"></label>
       ${o.customs ? field(o.key, 'hsCode', 'Code SH (6 chiffres min.)', p.hsCode, 'inputmode="numeric" placeholder="ex. 970690" title="6 à 15 chiffres, points acceptés (9706.90)"') : ''}
     </div>`}
     <div class="result" data-result="${esc(o.key)}">${resultHtml(o)}</div>
@@ -232,6 +232,10 @@ function syncHtml(o) {
     <button class="btn small" data-sync="${esc(o.key)}">Envoyer le suivi à ${P}</button>`;
 }
 
+const insTag = (i) => !i ? '' : i.error
+  ? `<span class="tag warn" title="${esc(i.error)}">Assurance : ${esc(i.error)}</span>`
+  : `<span class="tag ins" title="Frais Figural, facturés séparément d'UPS">+ assurance Figural ${fmt(i.price, i.currency)}</span>`;
+
 function resultHtml(o) {
   if (o.handled && !o.shipment) {
     return `<div class="shipped"><span class="tag">Traitée ailleurs</span>
@@ -243,6 +247,7 @@ function resultHtml(o) {
     return `<div class="shipped">
       <span class="tag">Bordereau créé</span>
       <span>${esc(s.serviceName)} · ${fmt(s.total, s.currency)}</span>
+      ${insTag(s.insurance)}
       <span class="trk">${s.tracking.map(esc).join(', ')}</span>
       ${s.labels.map((l) => `<a href="${esc(l.url)}" target="_blank">Étiquette</a>`).join(' ')}
       ${s.invoiceUrl ? `<a href="${esc(s.invoiceUrl)}" target="_blank">Facture commerciale</a>` : ''}
@@ -267,7 +272,7 @@ function resultHtml(o) {
   const pubInfo = cur?.negotiated && cur.publishedTotal && cur.publishedTotal !== cur.total
     ? `<span class="muted">public : ${fmt(cur.publishedTotal, cur.currency)}</span>` : '';
   const volInfo = volW ? `<span class="tag" title="L×l×H / 5000, dimensions arrondies au cm supérieur">Poids volumétrique : ${fmt2(volW)} kg</span>` : '';
-  return `<select data-service="${esc(o.key)}" aria-label="Service UPS">${opts}</select>${volInfo}${weightInfo}${pubInfo}
+  return `<select data-service="${esc(o.key)}" aria-label="Service UPS">${opts}</select>${volInfo}${weightInfo}${pubInfo}${insTag(r.insurance)}
     <span class="tag ${r.code !== r.defaultCode ? 'warn' : ''}">${r.code !== r.defaultCode ? 'Choix manuel' : esc(r.rule)}</span>
     ${r.warning ? `<span class="tag warn">${esc(r.warning)}</span>` : ''}
     ${err ? `<span class="error">${esc(err)}</span>` : ''}`;
@@ -570,7 +575,7 @@ function previewHtml(o, pv, rate) {
         ${row('Expéditeur', `${esc(pv.shipper.name)} — ${pv.shipper.business ? 'entreprise' : 'particulier'}`)}
         ${row('Référence 1 (n° de commande)', `<code>${esc(pv.reference)}</code>`)}
         ${pv.references?.[1] ? row('Référence 2 (imprimée sur l\'étiquette)', `<code>${esc(pv.references[1])}</code>`, 'vatrow') : ''}
-        ${row('Valeur déclarée (assurance)', pv.declaredValue ? esc(pv.declaredValue) : 'aucune')}
+        ${row('Assurance Figural', pv.insurance ? `valeur assurée ${esc(pv.insurance)} (déclarée après création de l'étiquette)` : 'aucune')}
         ${row('Colis', esc(`${pv.package.dims} · ${pv.package.weight}`))}
         ${row('Description colis', esc(pv.package.description))}
       </table>
@@ -680,7 +685,7 @@ $('#quoteOut').addEventListener('click', async (ev) => {
         parcel: { length: body.length, width: body.width, height: body.height, weight: body.weight, value: body.value },
       },
     });
-    state.rates[key] = { rates: r.rates, code: btn.dataset.create, defaultCode: r.code, rule: r.rule, warning: r.warning };
+    state.rates[key] = { rates: r.rates, code: btn.dataset.create, defaultCode: r.code, rule: r.rule, warning: r.warning, insurance: r.insurance };
     state.openAddr.add(key);
     state.sel.add(key);
     $('#hideShipped').checked = true;
@@ -726,6 +731,7 @@ $('#quoteForm').addEventListener('submit', async (ev) => {
     }).join('');
     out.innerHTML = `${r.warning ? `<p class="warn">${esc(r.warning)}</p>` : ''}
       ${volKg(body.length, body.width, body.height) ? `<p class="muted">Poids volumétrique : <strong>${fmt2(volKg(body.length, body.width, body.height))} kg</strong> (poids réel : ${esc(String(body.weight).replace('.', ','))} kg)</p>` : ''}
+      ${insTag(r.insurance) ? `<p>${insTag(r.insurance)} <span class="muted">(en plus du tarif UPS)</span></p>` : ''}
       <table class="quote-table">${rows}</table>
       <p class="muted">★ = service retenu automatiquement par l'application pour cette destination. Estimation : aucune étiquette créée.</p>`;
   } catch (e) {

@@ -4,6 +4,7 @@ import express from 'express';
 import { config, ROOT } from './config.js';
 import { load, save, update, LABELS_DIR, purgeThumbs } from './store.js';
 import * as ups from './ups.js';
+import * as figural from './figural.js';
 import * as ebay from './connectors/ebay.js';
 import * as etsy from './connectors/etsy.js';
 import * as shopify from './connectors/shopify.js';
@@ -99,6 +100,7 @@ app.get('/api/status', (req, res) => {
     labelFormat: config.ups.labelFormat,
     platforms,
     proRecipients: ups.proRecipients(),
+    figural: figural.configured(),
     etsyQuota: config.mock ? null : etsy.quotaInfo(),
     warnings: config.mock ? [] : [...(ebay.configured() ? ebay.diagnose() : []), ...etsyWarnings()],
     presets: load('presets', DEFAULT_PRESETS),
@@ -218,6 +220,17 @@ function checkOrder(o) {
 
 // ---------- Tarifs ----------
 
+// Frais d'assurance Figural (estimation, sans rien créer) — n'empêche jamais d'afficher les tarifs UPS
+async function insuranceFor(o) {
+  if (!figural.wanted(o.parcel)) return null;
+  if (!figural.configured()) return { error: 'Figural non configuré (FIGURAL_API_ID / FIGURAL_API_SECRET)' };
+  try {
+    return await figural.getPrice(o.parcel.value, o.parcel.currency);
+  } catch (e) {
+    return { error: e.message };
+  }
+}
+
 app.post(
   '/api/rates',
   wrap(async (req, res) => {
@@ -231,7 +244,7 @@ app.post(
         rates.sort((a, b) => a.total - b.total);
         const pick = pickService(rates, o.address.country);
         if (!pick) return { key: o.key, error: 'Aucun tarif UPS renvoyé', rates };
-        return { key: o.key, rates, ...pick };
+        return { key: o.key, rates, ...pick, insurance: await insuranceFor(o) };
       } catch (e) {
         return { key: o.key, error: e.message };
       }
@@ -282,7 +295,7 @@ app.post(
     };
     const rates = config.mock ? mockRates(o) : await ups.shopRates(o);
     rates.sort((a, c) => a.total - c.total);
-    res.json({ rates, ...(pickService(rates, country) || {}) });
+    res.json({ rates, ...(pickService(rates, country) || {}), insurance: await insuranceFor(o) });
   }),
 );
 
@@ -470,6 +483,19 @@ app.post(
         update('shipments', {}, (s) => {
           s[o.key] = rec;
         });
+        // assurance Figural : déclarée une fois le n° de suivi connu ; un échec n'annule pas l'étiquette
+        if (figural.wanted(o.parcel)) {
+          try {
+            if (!figural.configured()) throw new Error('Figural non configuré');
+            const ins = await figural.insureParcel(o, rec.tracking[0]);
+            rec.insurance = { provider: 'figural', ...ins };
+          } catch (e) {
+            rec.insurance = { provider: 'figural', error: e.message };
+          }
+          update('shipments', {}, (s) => {
+            s[o.key].insurance = rec.insurance;
+          });
+        }
         rec.platformSync = await syncTracking(o.key);
         results.push({ key: o.key, shipment: rec });
       } catch (e) {
@@ -487,6 +513,14 @@ app.post(
     if (!rec || rec.voided) throw new Error('Aucun bordereau actif pour cette commande');
     const r = rec.mock || config.mock ? { ok: true, message: 'Annulé (démo)' } : await ups.voidShipment(rec.shipmentId);
     if (!r.ok) throw new Error(r.message);
+    if (rec.insurance?.id) {
+      try {
+        await figural.cancelParcel(rec.insurance.id);
+        r.message = `${r.message || 'Annulé'} · assurance Figural annulée`;
+      } catch (e) {
+        r.message = `${r.message || 'Annulé'} · ATTENTION : assurance Figural non annulée (${e.message}) — à annuler sur le tableau de bord Figural (délai 12 h)`;
+      }
+    }
     update('shipments', {}, (s) => {
       s[req.params.key].voided = true;
       s[req.params.key].voidedAt = new Date().toISOString();

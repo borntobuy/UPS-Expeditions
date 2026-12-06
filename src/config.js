@@ -38,6 +38,10 @@ export const config = {
     ratingVersion: env('UPS_RATING_VERSION', 'v2403'),
     shipVersion: env('UPS_SHIP_VERSION', 'v2409'),
   },
+  figural: {
+    apiId: env('FIGURAL_API_ID'),
+    apiSecret: env('FIGURAL_API_SECRET'),
+  },
   shipper: {
     name: env('SHIPPER_NAME'),
     company: env('SHIPPER_COMPANY'),
