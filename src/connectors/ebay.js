@@ -163,6 +163,8 @@ export async function fetchOrders() {
         goodsValue: Number(
           o.pricingSummary?.priceSubtotal?.value ?? o.pricingSummary?.total?.value ?? 0,
         ),
+        // port payé par l'acheteur (base de l'assurance avec la valeur des marchandises)
+        shippingPaid: Number(o.pricingSummary?.deliveryCost?.value || 0),
         currency:
           o.pricingSummary?.priceSubtotal?.currency || o.pricingSummary?.total?.currency || 'EUR',
       };

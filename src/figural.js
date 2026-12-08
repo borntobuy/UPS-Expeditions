@@ -9,6 +9,29 @@ export const wanted = (p) => p?.insure === true || p?.insure === 'true';
 
 const cents = (v) => Math.round(Number(v) * 100);
 
+// Taux de change du jour (BCE via frankfurter.dev), mis en cache 12 h
+const fx = {};
+async function toEur(amount, currency) {
+  const cur = String(currency || 'EUR').toUpperCase();
+  if (cur === 'EUR') return amount;
+  if (config.mock) return amount * 0.92;
+  const c = fx[cur];
+  if (!c || c.exp < Date.now()) {
+    const r = await fetch(`https://api.frankfurter.dev/v1/latest?base=${cur}&symbols=EUR`);
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.rates?.EUR) throw new Error(`taux de change ${cur}→EUR indisponible`);
+    fx[cur] = { rate: j.rates.EUR, exp: Date.now() + 12 * 3600e3 };
+  }
+  return amount * fx[cur].rate;
+}
+
+/** Valeur assurée en euros = prix des marchandises + port payé par l'acheteur (indépendante de la valeur douane) */
+export async function insuredEur(o) {
+  const b = o.insureBase;
+  const eur = b && b.amount > 0 ? await toEur(Number(b.amount), b.currency) : await toEur(Number(o.parcel.value), o.parcel.currency);
+  return Math.round(eur * 100) / 100;
+}
+
 async function call(method, path, body) {
   const r = await fetch(`${BASE}${path}`, {
     method,
@@ -28,7 +51,7 @@ async function call(method, path, body) {
 }
 
 /** Prix de l'assurance pour une valeur donnée (sans rien créer) → { price, currency } en unités (pas en centimes) */
-export async function getPrice(value, currency) {
+export async function getPrice(value, currency = 'EUR') {
   if (config.mock) return { price: Math.round(Number(value) * 1.2) / 100, currency: String(currency).toUpperCase() }; // démo : ~1,2 %
   const d = await call('POST', '/v2/parcel/get_price', { parcel_value: cents(value), currency: String(currency).toLowerCase() });
   return { price: d.value / 100, currency: String(d.currency).toUpperCase() };
@@ -36,13 +59,14 @@ export async function getPrice(value, currency) {
 
 /** Assure un colis dont l'étiquette UPS existe déjà → { id, price, currency } */
 export async function insureParcel(o, tracking) {
-  if (config.mock) return { id: `demo-${tracking}`, ...(await getPrice(o.parcel.value, o.parcel.currency)) };
+  if (config.mock) return { id: `demo-${tracking}`, value: await insuredEur(o), ...(await getPrice(await insuredEur(o))) };
   const a = o.address;
   const [first, ...rest] = String(a.name || '').trim().split(/\s+/);
   const full = [a.line1, a.line2, `${a.postalCode} ${a.city}`, a.state, a.country].filter((x) => String(x || '').trim()).join(', ');
+  const value = await insuredEur(o);
   const d = await call('POST', '/v2/parcel/create', {
-    parcel_value: cents(o.parcel.value),
-    currency: String(o.parcel.currency).toLowerCase(),
+    parcel_value: cents(value),
+    currency: 'eur',
     first_name: first || 'Client',
     last_name: rest.join(' ') || first || 'Client',
     email: a.email || config.shipper.email,
@@ -57,7 +81,7 @@ export async function insureParcel(o, tracking) {
     send_email: false, // pas d'e-mail automatique envoyé à l'acheteur
   });
   const at = d.attributes || {};
-  return { id: d.id, price: (at.price ?? 0) / 100, currency: String(at.currency || o.parcel.currency).toUpperCase() };
+  return { id: d.id, value, price: (at.price ?? 0) / 100, currency: String(at.currency || 'EUR').toUpperCase() };
 }
 
 /** Annule l'assurance (possible dans les 12 h suivant la création) */

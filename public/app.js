@@ -234,7 +234,7 @@ function syncHtml(o) {
 
 const insTag = (i) => !i ? '' : i.error
   ? `<span class="tag warn" title="${esc(i.error)}">Assurance : ${esc(i.error)}</span>`
-  : `<span class="tag ins" title="Frais Figural, facturés séparément d'UPS">+ assurance Figural ${fmt(i.price, i.currency)}</span>`;
+  : `<span class="tag ins" title="Frais Figural, facturés séparément d'UPS">+ assurance Figural ${fmt(i.price, i.currency)} (valeur assurée ${fmt(i.value, 'EUR')})</span>`;
 
 function resultHtml(o) {
   if (o.handled && !o.shipment) {
@@ -477,7 +477,7 @@ function markMissing(o) {
   return bad || !okC || !okH;
 }
 
-const payload = (o) => ({ key: o.key, platform: o.platform, ref: o.ref, address: o.address, parcel: o.parcel, vat: o.vat, currency: o.currency });
+const payload = (o) => ({ key: o.key, platform: o.platform, ref: o.ref, address: o.address, parcel: o.parcel, vat: o.vat, currency: o.currency, insureBase: { amount: (Number(o.goodsValue) || 0) + (Number(o.shippingPaid) || 0), currency: o.currency } });
 
 $('#ratesBtn').addEventListener('click', async () => {
   const sel = selectedPending();
@@ -575,7 +575,7 @@ function previewHtml(o, pv, rate) {
         ${row('Expéditeur', `${esc(pv.shipper.name)} — ${pv.shipper.business ? 'entreprise' : 'particulier'}`)}
         ${row('Référence 1 (n° de commande)', `<code>${esc(pv.reference)}</code>`)}
         ${pv.references?.[1] ? row('Référence 2 (imprimée sur l\'étiquette)', `<code>${esc(pv.references[1])}</code>`, 'vatrow') : ''}
-        ${row('Assurance Figural', pv.insurance ? `valeur assurée ${esc(pv.insurance)} (déclarée après création de l'étiquette)` : 'aucune')}
+        ${row('Assurance Figural', pv.insurance ? `${esc(pv.insurance)} (déclarée après création de l'étiquette)` : 'aucune')}
         ${row('Colis', esc(`${pv.package.dims} · ${pv.package.weight}`))}
         ${row('Description colis', esc(pv.package.description))}
       </table>

@@ -34,7 +34,7 @@ export function mockOrders() {
         { title: 'Antique French linen sheet', sku: 'LI-310', image: demoImg('Drap', '#8e9aaf'), qty: 1, price: 89 },
         { title: 'Monogrammed napkins x6', sku: 'LI-311', qty: 1, price: 42 },
       ],
-      goodsValue: 131, currency: 'USD',
+      goodsValue: 131, shippingPaid: 39, currency: 'USD',
     },
     {
       key: 'etsy:3301250123', platform: 'etsy', ref: '3301250123', date: day(3), buyer: 'londonfinds',

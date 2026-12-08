@@ -225,7 +225,8 @@ async function insuranceFor(o) {
   if (!figural.wanted(o.parcel)) return null;
   if (!figural.configured()) return { error: 'Figural non configuré (FIGURAL_API_ID / FIGURAL_API_SECRET)' };
   try {
-    return await figural.getPrice(o.parcel.value, o.parcel.currency);
+    const value = await figural.insuredEur(o);
+    return { value, ...(await figural.getPrice(value)) };
   } catch (e) {
     return { error: e.message };
   }

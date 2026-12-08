@@ -342,7 +342,7 @@ export function previewShipment(o, serviceCode) {
     shipper: { name: sh.Shipper.Name, business: Boolean(config.shipper.company) },
     reference: sh.ReferenceNumber?.[0]?.Value || '',
     references: (sh.ReferenceNumber || []).map((r) => r.Value),
-    insurance: o.parcel.insure === true || o.parcel.insure === 'true' ? `${moneyVal(o.parcel.value)} ${o.parcel.currency}` : '',
+    insurance: o.parcel.insure === true || o.parcel.insure === 'true' ? 'marchandises + port payé, converti en EUR' : '',
     package: {
       dims: `${sh.Package[0].Dimensions.Length} × ${sh.Package[0].Dimensions.Width} × ${sh.Package[0].Dimensions.Height} cm`,
       weight: `${sh.Package[0].PackageWeight.Weight} kg`,

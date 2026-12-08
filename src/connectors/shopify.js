@@ -94,6 +94,7 @@ const QUERY = `query UnshippedOrders($q: String!) {
       phone
       shippingAddress { name company address1 address2 city provinceCode province zip countryCodeV2 phone }
       currentSubtotalPriceSet { shopMoney { amount currencyCode } }
+      currentShippingPriceSet { shopMoney { amount currencyCode } }
       lineItems(first: 30) {
         nodes { title sku quantity image { url(transform: { maxWidth: 200, maxHeight: 200 }) } originalTotalSet { shopMoney { amount currencyCode } } }
       }
@@ -159,6 +160,7 @@ export async function fetchOrders(retried = false) {
           price: Number(li.originalTotalSet?.shopMoney?.amount || 0),
         })),
         goodsValue: Number(sub?.amount || 0),
+        shippingPaid: Number(o.currentShippingPriceSet?.shopMoney?.amount || 0),
         currency: sub?.currencyCode || 'EUR',
       };
     });
