@@ -71,7 +71,7 @@ export async function insureParcel(o, tracking) {
     last_name: rest.join(' ') || first || 'Client',
     email: a.email || config.shipper.email,
     full_address: full,
-    cart_data: { order: String(o.ref), platform: o.platform, contents: String(o.parcel.contents || '').slice(0, 100) },
+    cart_data: { order: String(o.ref), contents: String(o.parcel.contents || '').slice(0, 100) },
     internal_reference: String(o.ref).replace(/^#/, ''),
     carrier_name: 'UPS',
     tracking_number: tracking,
