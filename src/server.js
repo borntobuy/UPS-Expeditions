@@ -232,6 +232,40 @@ async function insuranceFor(o) {
   }
 }
 
+// Assurance Figural après coup d'un colis UPS déjà expédié (n° de suivi connu).
+// POST { dryRun: true|false (défaut true = simulation, rien n'est créé chez Figural), items: [{ ref, tracking, name, line1, line2, postalCode, city, state, country, email, amount, currency, contents }] }
+// amount/currency = prix des marchandises + port payé par l'acheteur (converti en euros comme à la création d'étiquette)
+app.post(
+  '/api/insure-existing',
+  wrap(async (req, res) => {
+    if (!figural.configured()) throw new Error('Figural non configuré (FIGURAL_API_ID / FIGURAL_API_SECRET)');
+    const items = Array.isArray(req.body?.items) ? req.body.items.slice(0, 20) : [];
+    const dry = req.body?.dryRun !== false;
+    const out = [];
+    for (const it of items) {
+      try {
+        if (!it.tracking || !it.ref || !(Number(it.amount) > 0)) throw new Error('ref, tracking et amount requis');
+        const o = {
+          ref: String(it.ref),
+          address: { name: it.name, line1: it.line1, line2: it.line2, postalCode: it.postalCode, city: it.city, state: it.state, country: it.country, email: it.email },
+          parcel: { value: Number(it.amount), currency: it.currency || 'EUR', contents: it.contents || '' },
+          insureBase: { amount: Number(it.amount), currency: it.currency || 'EUR' },
+        };
+        const value = await figural.insuredEur(o);
+        if (dry) {
+          out.push({ ref: it.ref, tracking: it.tracking, value, ...(await figural.getPrice(value)) });
+        } else {
+          out.push({ ref: it.ref, tracking: it.tracking, ...(await figural.insureParcel(o, it.tracking)) });
+        }
+      } catch (e) {
+        out.push({ ref: it.ref, tracking: it.tracking, error: e.message });
+      }
+    }
+    res.json({ dryRun: dry, results: out });
+  }),
+);
+
+
 app.post(
   '/api/rates',
   wrap(async (req, res) => {
