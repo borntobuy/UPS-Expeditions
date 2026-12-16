@@ -165,6 +165,7 @@ app.get(
         draft: drafts[o.key] || o.draft || null,
         shipment: shipments[o.key] && !shipments[o.key].voided ? shipments[o.key] : null,
         handled: load('handled', {})[o.key] || null,
+        insurance: load('insurances', {})[o.key] || null,
       }))
       .sort((a, b) => String(b.date).localeCompare(String(a.date)));
     res.json({ orders, errors });
@@ -556,6 +557,44 @@ app.post(
       s[req.params.key].insurance = ins;
     });
     res.json({ insurance: ins });
+  }),
+);
+
+// Assurer seul (sans étiquette UPS) : colis expédié autrement ; transporteur et suivi facultatifs
+app.post(
+  '/api/insure-only/:key',
+  wrap(async (req, res) => {
+    if (load('insurances', {})[req.params.key]?.id) throw new Error('Cette commande est déjà assurée');
+    if (!figural.configured()) throw new Error('Figural non configuré (FIGURAL_API_ID / FIGURAL_API_SECRET)');
+    const o = req.body?.order;
+    if (!o?.address || !o?.insureBase) throw new Error('Commande introuvable');
+    o.parcel = o.parcel || { value: o.insureBase.amount, currency: o.insureBase.currency, contents: '' };
+    const carrier = String(req.body?.carrier || '').trim().slice(0, 40);
+    const tracking = String(req.body?.tracking || '').trim().slice(0, 60);
+    const ins = {
+      provider: 'figural',
+      ...(await figural.insureParcel(o, tracking || undefined, carrier || undefined)),
+      carrier: carrier || null,
+      tracking: tracking || null,
+      at: new Date().toISOString(),
+    };
+    update('insurances', {}, (s) => {
+      s[req.params.key] = ins;
+    });
+    res.json({ insurance: ins });
+  }),
+);
+
+app.delete(
+  '/api/insure-only/:key',
+  wrap(async (req, res) => {
+    const ins = load('insurances', {})[req.params.key];
+    if (!ins) throw new Error('Aucune assurance pour cette commande');
+    if (ins.id) await figural.cancelParcel(ins.id);
+    update('insurances', {}, (s) => {
+      delete s[req.params.key];
+    });
+    res.json({ ok: true });
   }),
 );
 

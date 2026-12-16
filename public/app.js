@@ -258,6 +258,20 @@ function resultHtml(o) {
   }
   const err = state.errors[o.key];
   const r = state.rates[o.key];
+  if (o.insurance?.id) {
+    return `<div class="shipped"><span class="tag ins">Assurée seule (Figural) · valeur ${fmt(o.insurance.value, 'EUR')} · frais ${fmt(o.insurance.price, o.insurance.currency)}${o.insurance.tracking ? ` · ${esc(o.insurance.carrier || '')} ${esc(o.insurance.tracking)}` : ''}</span>
+      <button class="btn small danger" data-insure-cancel="${esc(o.key)}">Annuler l'assurance</button></div>${ratesPart(o, r, err)}`;
+  }
+  return ratesPart(o, r, err);
+}
+
+function ratesPart(o, r, err) {
+  const only = `<button class="btn small" data-insure-only="${esc(o.key)}" title="Assure le colis chez Figural sans créer d'étiquette UPS (expédié autrement)">Assurer seul (sans UPS)</button>`;
+  if (!r) return `${err ? `<span class="error">${esc(err)}</span>` : ''}${only}`;
+  return ratesHtml(o, r, err) + only;
+}
+
+function ratesHtml(o, r, err) {
   if (!r) return err ? `<span class="error">${esc(err)}</span>` : '';
   if (r.error) return `<span class="error">${esc(r.error)}</span>`;
   const opts = r.rates
@@ -416,6 +430,35 @@ $('#orders').addEventListener('click', async (e) => {
       const o = byKey(k);
       o.shipment = { ...o.shipment, platformSync: r };
       alertMsg(r.ok ? `Suivi envoyé à ${PLAT[o.platform]} pour ${esc(o.ref)}.` : esc(r.error), r.ok ? 'ok' : 'err', 5000);
+      renderResult(k);
+    } catch (err) {
+      t.disabled = false;
+      alertMsg(esc(err.message));
+    }
+  } else if (t.dataset.insureOnly) {
+    const k = t.dataset.insureOnly;
+    const o = byKey(k);
+    const carrier = prompt('Transporteur (ex. Colissimo, DHL) — facultatif :', '');
+    if (carrier === null) return;
+    const tracking = carrier ? prompt('N° de suivi — facultatif :', '') : '';
+    if (tracking === null) return;
+    t.disabled = true;
+    try {
+      const r = await api(`/api/insure-only/${encodeURIComponent(k)}`, { method: 'POST', body: { order: payload(o), carrier, tracking } });
+      o.insurance = r.insurance;
+      alertMsg(`Commande ${esc(o.ref)} assurée (${fmt(r.insurance.value, 'EUR')}, frais ${fmt(r.insurance.price, r.insurance.currency)}).`, 'ok', 5000);
+      renderResult(k);
+    } catch (err) {
+      t.disabled = false;
+      alertMsg(esc(err.message));
+    }
+  } else if (t.dataset.insureCancel) {
+    const k = t.dataset.insureCancel;
+    if (!confirm('Annuler l\'assurance Figural de cette commande ? (possible dans les 12 h suivant la création)')) return;
+    t.disabled = true;
+    try {
+      await api(`/api/insure-only/${encodeURIComponent(k)}`, { method: 'DELETE' });
+      byKey(k).insurance = null;
       renderResult(k);
     } catch (err) {
       t.disabled = false;

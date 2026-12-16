@@ -58,7 +58,7 @@ export async function getPrice(value, currency = 'EUR') {
 }
 
 /** Assure un colis dont l'étiquette UPS existe déjà → { id, price, currency } */
-export async function insureParcel(o, tracking) {
+export async function insureParcel(o, tracking, carrier = 'UPS') {
   if (config.mock) return { id: `demo-${tracking}`, value: await insuredEur(o), ...(await getPrice(await insuredEur(o))) };
   const a = o.address;
   const [first, ...rest] = String(a.name || '').trim().split(/\s+/);
@@ -73,8 +73,7 @@ export async function insureParcel(o, tracking) {
     full_address: full,
     cart_data: { order: String(o.ref), contents: String(o.parcel.contents || '').slice(0, 100) },
     internal_reference: String(o.ref).replace(/^#/, ''),
-    carrier_name: 'UPS',
-    tracking_number: tracking,
+    ...(tracking ? { carrier_name: carrier || 'UPS', tracking_number: tracking } : {}),
     country_origin: config.shipper.country,
     country_destination: a.country,
     lang: 'en',
