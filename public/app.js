@@ -438,10 +438,9 @@ $('#orders').addEventListener('click', async (e) => {
   } else if (t.dataset.insureOnly) {
     const k = t.dataset.insureOnly;
     const o = byKey(k);
-    const carrier = prompt('Transporteur (ex. Colissimo, DHL) — facultatif :', '');
-    if (carrier === null) return;
-    const tracking = carrier ? prompt('N° de suivi — facultatif :', '') : '';
-    if (tracking === null) return;
+    const info = await askCarrier(o);
+    if (!info) return;
+    const { carrier, tracking } = info;
     t.disabled = true;
     try {
       const r = await api(`/api/insure-only/${encodeURIComponent(k)}`, { method: 'POST', body: { order: payload(o), carrier, tracking } });
@@ -797,6 +796,33 @@ $('#quoteForm').addEventListener('submit', async (ev) => {
     btn.disabled = false;
   }
 });
+
+// Fenêtre « transporteur + suivi » : reste ouverte si on change d'onglet (contrairement à prompt())
+function askCarrier(o) {
+  return new Promise((resolve) => {
+    const last = localStorage.getItem('lastCarrier') || 'Happy Post';
+    const d = document.createElement('div');
+    d.className = 'modal-bg';
+    d.innerHTML = `<form class="modal">
+      <h3>Assurer ${esc(o.ref)} (Figural)</h3>
+      <label>Transporteur <input name="carrier" list="carriers" value="${esc(last)}" autocomplete="off"></label>
+      <datalist id="carriers"><option>Happy Post</option><option>Colissimo</option><option>UPS</option><option>DHL</option><option>Chronopost</option><option>La Poste</option><option>FedEx</option></datalist>
+      <label>N° de suivi <input name="tracking" autocomplete="off" placeholder="facultatif"></label>
+      <p class="muted">Transmis à Figural pour suivre le colis. Laissez vide si vous ne les avez pas encore.</p>
+      <div class="row"><button type="button" class="btn" data-x>Annuler</button><button class="btn primary">Assurer</button></div></form>`;
+    document.body.appendChild(d);
+    const f = d.querySelector('form');
+    f.tracking.focus();
+    const close = (v) => { d.remove(); resolve(v); };
+    f.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const carrier = f.carrier.value.trim();
+      if (carrier) localStorage.setItem('lastCarrier', carrier);
+      close({ carrier, tracking: f.tracking.value.trim() });
+    });
+    d.querySelector('[data-x]').addEventListener('click', () => close(null));
+  });
+}
 
 // ---------------- Export Happy Post (Excel d'import de colis) ----------------
 
