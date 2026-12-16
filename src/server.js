@@ -578,6 +578,22 @@ app.post(
       tracking: tracking || null,
       at: new Date().toISOString(),
     };
+    // suivi saisi : envoyé aussi à la plateforme (l'acheteur est prévenu par la plateforme)
+    if (tracking && ['ebay', 'etsy', 'shopify'].includes(o.platform)) {
+      const c = carrier || 'Other';
+      try {
+        if (config.mock) ins.platformSync = { ok: true, demo: true };
+        else {
+          if (o.platform === 'ebay') await ebay.markShipped(o.ref, tracking, new Date(), c);
+          else if (o.platform === 'etsy') await etsy.markShipped(o.ref, tracking, c.toLowerCase());
+          else await shopify.markShipped(req.params.key.split(':')[1], tracking, c);
+          ins.platformSync = { ok: true };
+        }
+      } catch (e) {
+        ins.platformSync = { ok: false, error: e.message };
+      }
+      ins.platformSync.at = new Date().toISOString();
+    }
     update('insurances', {}, (s) => {
       s[req.params.key] = ins;
     });

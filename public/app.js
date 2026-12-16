@@ -260,6 +260,7 @@ function resultHtml(o) {
   const r = state.rates[o.key];
   if (o.insurance?.id) {
     return `<div class="shipped"><span class="tag ins">Assurée seule (Figural) · valeur ${fmt(o.insurance.value, 'EUR')} · frais ${fmt(o.insurance.price, o.insurance.currency)}${o.insurance.tracking ? ` · ${esc(o.insurance.carrier || '')} ${esc(o.insurance.tracking)}` : ''}</span>
+      ${o.insurance.platformSync ? (o.insurance.platformSync.ok ? `<span class="tag">Suivi envoyé à ${PLAT[o.platform]}</span>` : `<span class="error" title="${esc(o.insurance.platformSync.error)}">Suivi non envoyé à ${PLAT[o.platform]} : ${esc(o.insurance.platformSync.error)}</span>`) : ''}
       <button class="btn small danger" data-insure-cancel="${esc(o.key)}">Annuler l'assurance</button></div>${ratesPart(o, r, err)}`;
   }
   return ratesPart(o, r, err);
@@ -808,7 +809,7 @@ function askCarrier(o) {
       <label>Transporteur <input name="carrier" list="carriers" value="${esc(last)}" autocomplete="off"></label>
       <datalist id="carriers"><option>Happy Post</option><option>Colissimo</option><option>UPS</option><option>DHL</option><option>Chronopost</option><option>La Poste</option><option>FedEx</option></datalist>
       <label>N° de suivi <input name="tracking" autocomplete="off" placeholder="facultatif"></label>
-      <p class="muted">Transmis à Figural pour suivre le colis. Laissez vide si vous ne les avez pas encore.</p>
+      <p class="muted">Transmis à Figural et envoyé à la plateforme de vente (l'acheteur est prévenu). Laissez vide si vous ne les avez pas encore.</p>
       <div class="row"><button type="button" class="btn" data-x>Annuler</button><button class="btn primary">Assurer</button></div></form>`;
     document.body.appendChild(d);
     const f = d.querySelector('form');

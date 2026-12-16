@@ -248,7 +248,7 @@ async function fetchFresh() {
  * Marque la commande expédiée sur Etsy avec le suivi UPS (createReceiptShipment, droit transactions_w).
  * Etsy prévient l'acheteur par e-mail. Transporteur « ups » ; si Etsy le refuse, « other ».
  */
-export async function markShipped(receiptId, tracking) {
+export async function markShipped(receiptId, tracking, carrier = 'ups') {
   if (needsReconnect()) throw new Error('Reconnectez Etsy (bouton « Reconnecter ») pour autoriser l\'envoi du suivi');
   const id = await shopId();
   const token = await accessToken();
@@ -262,7 +262,7 @@ export async function markShipped(receiptId, tracking) {
       },
       body: JSON.stringify({ tracking_code: String(tracking).replace(/\s/g, ''), carrier_name: carrier }),
     });
-  let r = await send('ups');
+  let r = await send(carrier);
   if (!r.ok && r.status === 400) {
     const j = await r.clone().json().catch(() => ({}));
     if (/carrier/i.test(JSON.stringify(j))) r = await send('other');

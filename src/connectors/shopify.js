@@ -206,7 +206,7 @@ const FULFILL = `mutation Ship($fulfillment: FulfillmentInput!) {
 }`;
 
 /** Marque la commande expédiée sur Shopify avec le suivi UPS ; Shopify prévient le client. */
-export async function markShipped(orderLegacyId, tracking) {
+export async function markShipped(orderLegacyId, tracking, carrier = 'UPS') {
   const data = await gql(FULFILLMENT_ORDERS, { id: `gid://shopify/Order/${orderLegacyId}` });
   const open = (data?.order?.fulfillmentOrders?.nodes || []).filter(
     (fo) => ['OPEN', 'IN_PROGRESS'].includes(fo.status) && fo.lineItems.nodes.some((li) => li.remainingQuantity > 0),
@@ -215,7 +215,7 @@ export async function markShipped(orderLegacyId, tracking) {
   const res = await gql(FULFILL, {
     fulfillment: {
       lineItemsByFulfillmentOrder: open.map((fo) => ({ fulfillmentOrderId: fo.id })), // tout le reste à expédier
-      trackingInfo: { company: 'UPS', number: String(tracking).replace(/\s/g, '') },
+      trackingInfo: { company: carrier, number: String(tracking).replace(/\s/g, '') },
       notifyCustomer: true,
     },
   });

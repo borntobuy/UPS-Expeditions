@@ -189,7 +189,7 @@ export async function fetchOrders() {
  * Marque la commande expédiée sur eBay avec le numéro de suivi UPS
  * (Fulfillment API createShippingFulfillment, portée sell.fulfillment, réponse 201).
  */
-export async function markShipped(orderId, tracking, shippedAt = new Date()) {
+export async function markShipped(orderId, tracking, shippedAt = new Date(), carrier = 'UPS') {
   const tok = await accessToken();
   const headers = { Authorization: `Bearer ${tok}`, 'Content-Type': 'application/json' };
   const id = encodeURIComponent(orderId);
@@ -206,7 +206,7 @@ export async function markShipped(orderId, tracking, shippedAt = new Date()) {
     body: JSON.stringify({
       lineItems,
       shippedDate: new Date(shippedAt).toISOString(),
-      shippingCarrierCode: 'UPS',
+      shippingCarrierCode: carrier,
       trackingNumber: String(tracking).replace(/[^0-9A-Za-z]/g, ''),
     }),
   });
