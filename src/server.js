@@ -541,6 +541,24 @@ app.post(
   }),
 );
 
+// Assurer après coup une étiquette déjà créée (Figural, valeur = marchandises + port en EUR)
+app.post(
+  '/api/insure/:key',
+  wrap(async (req, res) => {
+    const rec = load('shipments', {})[req.params.key];
+    if (!rec || rec.voided) throw new Error('Aucun bordereau actif pour cette commande');
+    if (rec.insurance?.id) throw new Error('Cette commande est déjà assurée');
+    if (!figural.configured()) throw new Error('Figural non configuré (FIGURAL_API_ID / FIGURAL_API_SECRET)');
+    const o = req.body?.order;
+    if (!o?.address || !o?.parcel) throw new Error('Commande introuvable');
+    const ins = { provider: 'figural', ...(await figural.insureParcel(o, rec.tracking[0])) };
+    update('shipments', {}, (s) => {
+      s[req.params.key].insurance = ins;
+    });
+    res.json({ insurance: ins });
+  }),
+);
+
 app.post(
   '/api/void/:key',
   wrap(async (req, res) => {

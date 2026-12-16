@@ -252,6 +252,7 @@ function resultHtml(o) {
       ${s.labels.map((l) => `<a href="${esc(l.url)}" target="_blank">Étiquette</a>`).join(' ')}
       ${s.invoiceUrl ? `<a href="${esc(s.invoiceUrl)}" target="_blank">Facture commerciale</a>` : ''}
       ${syncHtml(o)}
+      ${s.insurance?.id ? '' : `<button class="btn small" data-insure="${esc(o.key)}" title="Assure le colis chez Figural (marchandises + port, en EUR)">Assurer</button>`}
       <button class="btn small danger" data-void="${esc(o.key)}">Annuler l'étiquette</button>
     </div>`;
   }
@@ -416,6 +417,19 @@ $('#orders').addEventListener('click', async (e) => {
       o.shipment = { ...o.shipment, platformSync: r };
       alertMsg(r.ok ? `Suivi envoyé à ${PLAT[o.platform]} pour ${esc(o.ref)}.` : esc(r.error), r.ok ? 'ok' : 'err', 5000);
       renderResult(k);
+    } catch (err) {
+      t.disabled = false;
+      alertMsg(esc(err.message));
+    }
+  } else if (t.dataset.insure) {
+    const k = t.dataset.insure;
+    const o = byKey(k);
+    t.disabled = true;
+    try {
+      const r = await api(`/api/insure/${encodeURIComponent(k)}`, { method: 'POST', body: { order: payload(o) } });
+      o.shipment = { ...o.shipment, insurance: r.insurance };
+      alertMsg(`Commande ${esc(o.ref)} assurée (${fmt(r.insurance.value, 'EUR')}, frais ${fmt(r.insurance.price, r.insurance.currency)}).`, 'ok', 5000);
+      render();
     } catch (err) {
       t.disabled = false;
       alertMsg(esc(err.message));
