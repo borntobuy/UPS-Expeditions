@@ -236,7 +236,17 @@ const insTag = (i) => !i ? '' : i.error
   ? `<span class="tag warn" title="${esc(i.error)}">Assurance : ${esc(i.error)}</span>`
   : `<span class="tag ins" title="Frais Figural, facturés séparément d'UPS">+ assurance Figural ${fmt(i.price, i.currency)} (valeur assurée ${fmt(i.value, 'EUR')})</span>`;
 
+const extrasHtml = (o) => {
+  const ex = o.insurance?.extras || [];
+  return `${ex.map((x) => `<div class="shipped"><span class="tag ins">Colis assuré en plus (Figural) · valeur ${fmt(x.value, 'EUR')} · frais ${fmt(x.price, x.currency)}${x.tracking ? ` · ${esc(x.carrier || '')} ${esc(x.tracking)}` : ''}</span></div>`).join('')}
+    ${o.shipment?.insurance?.id || o.insurance?.id ? `<button class="btn small" data-insure-extra="${esc(o.key)}" title="Assure un autre colis de cette commande, avec les mêmes informations">Assurer un autre colis</button>` : ''}`;
+};
+
 function resultHtml(o) {
+  return resultHtml0(o) + extrasHtml(o);
+}
+
+function resultHtml0(o) {
   if (o.handled && !o.shipment) {
     return `<div class="shipped"><span class="tag">Traitée ailleurs</span>
       <span class="muted">${esc(o.handled.note || '')} · ${fdate(o.handled.at)}</span>
@@ -447,6 +457,21 @@ $('#orders').addEventListener('click', async (e) => {
       const r = await api(`/api/insure-only/${encodeURIComponent(k)}`, { method: 'POST', body: { order: payload(o), carrier, tracking } });
       o.insurance = r.insurance;
       alertMsg(`Commande ${esc(o.ref)} assurée (${fmt(r.insurance.value, 'EUR')}, frais ${fmt(r.insurance.price, r.insurance.currency)}).`, 'ok', 5000);
+      renderResult(k);
+    } catch (err) {
+      t.disabled = false;
+      alertMsg(esc(err.message));
+    }
+  } else if (t.dataset.insureExtra) {
+    const k = t.dataset.insureExtra;
+    const o = byKey(k);
+    const info = await askCarrier(o);
+    if (!info) return;
+    t.disabled = true;
+    try {
+      const r = await api(`/api/insure-extra/${encodeURIComponent(k)}`, { method: 'POST', body: { order: payload(o), carrier: info.carrier, tracking: info.tracking } });
+      o.insurance = { ...(o.insurance || {}), extras: [...(o.insurance?.extras || []), r.extra] };
+      alertMsg(`Colis supplémentaire de ${esc(o.ref)} assuré (${fmt(r.extra.value, 'EUR')}, frais ${fmt(r.extra.price, r.extra.currency)}).`, 'ok', 5000);
       renderResult(k);
     } catch (err) {
       t.disabled = false;

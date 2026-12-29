@@ -601,6 +601,32 @@ app.post(
   }),
 );
 
+// 2e colis (ou suivant) assuré pour la même commande : mêmes informations, autre transporteur/suivi
+app.post(
+  '/api/insure-extra/:key',
+  wrap(async (req, res) => {
+    if (!figural.configured()) throw new Error('Figural non configuré (FIGURAL_API_ID / FIGURAL_API_SECRET)');
+    const o = req.body?.order;
+    if (!o?.address || !o?.insureBase) throw new Error('Commande introuvable');
+    o.parcel = o.parcel || { value: o.insureBase.amount, currency: o.insureBase.currency, contents: '' };
+    const carrier = String(req.body?.carrier || '').trim().slice(0, 40);
+    const tracking = String(req.body?.tracking || '').trim().slice(0, 60);
+    const ins = {
+      provider: 'figural',
+      ...(await figural.insureParcel(o, tracking || undefined, carrier || undefined)),
+      carrier: carrier || null,
+      tracking: tracking || null,
+      at: new Date().toISOString(),
+    };
+    update('insurances', {}, (s) => {
+      const cur = s[req.params.key] || {};
+      cur.extras = [...(cur.extras || []), ins];
+      s[req.params.key] = cur;
+    });
+    res.json({ extra: ins });
+  }),
+);
+
 app.delete(
   '/api/insure-only/:key',
   wrap(async (req, res) => {
