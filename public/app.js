@@ -239,7 +239,7 @@ const insTag = (i) => !i ? '' : i.error
 const extrasHtml = (o) => {
   const ex = o.insurance?.extras || [];
   return `${ex.map((x) => `<div class="shipped"><span class="tag ins">Colis assuré en plus (Figural) · valeur ${fmt(x.value, 'EUR')} · frais ${fmt(x.price, x.currency)}${x.tracking ? ` · ${esc(x.carrier || '')} ${esc(x.tracking)}` : ''}</span></div>`).join('')}
-    ${o.shipment?.insurance?.id || o.insurance?.id ? `<button class="btn small" data-insure-extra="${esc(o.key)}" title="Assure un autre colis de cette commande, avec les mêmes informations">Assurer un autre colis</button>` : ''}`;
+    ${o.shipment || o.insurance || o.handled ? `<button class="btn small" data-insure-extra="${esc(o.key)}" title="Assure un autre colis de cette commande, avec les mêmes informations">Assurer un autre colis</button>` : ''}`;
 };
 
 function resultHtml(o) {
