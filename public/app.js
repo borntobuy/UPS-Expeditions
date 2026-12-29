@@ -823,6 +823,39 @@ $('#quoteForm').addEventListener('submit', async (ev) => {
   }
 });
 
+// Assurance d'un colis sans commande de départ (formulaire libre)
+$('#freeInsBtn').addEventListener('click', () => {
+  const d = document.createElement('div');
+  d.className = 'modal-bg';
+  const f2 = (n, l, ph = '') => `<label>${l} <input name="${n}" autocomplete="off" placeholder="${ph}"></label>`;
+  d.innerHTML = `<form class="modal"><h3>Assurer un colis (Figural)</h3>
+    ${f2('ref', 'N° de commande', 'facultatif')}${f2('name', 'Nom du destinataire')}${f2('line1', 'Adresse')}${f2('line2', 'Complément')}
+    ${f2('postalCode', 'Code postal')}${f2('city', 'Ville')}${f2('state', 'État / région')}${f2('country', 'Pays (code ISO, ex. US)')}${f2('email', 'E-mail du destinataire', 'facultatif')}
+    ${f2('value', 'Valeur à assurer (EUR par défaut)')}
+    <label>Devise <select name="currency"><option>EUR</option><option>USD</option><option>GBP</option><option>CAD</option><option>CHF</option><option>AUD</option></select></label>
+    <label>Transporteur <input name="carrier" value="Happy Post"></label>${f2('tracking', 'N° de suivi', 'facultatif')}
+    <p class="muted">Aucune étiquette ni mise à jour de plateforme : seule l'assurance Figural est créée.</p>
+    <div class="row"><button type="button" class="btn" data-x>Annuler</button><button class="btn primary">Assurer</button></div></form>`;
+  document.body.appendChild(d);
+  const f = d.querySelector('form');
+  f.ref.focus();
+  d.querySelector('[data-x]').addEventListener('click', () => d.remove());
+  f.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const body = Object.fromEntries(new FormData(f).entries());
+    const btn = f.querySelector('.primary');
+    btn.disabled = true;
+    try {
+      const r = await api('/api/insure-free', { method: 'POST', body });
+      d.remove();
+      alertMsg(`Colis assuré chez Figural : valeur ${fmt(r.insurance.value, 'EUR')}, frais ${fmt(r.insurance.price, r.insurance.currency)}.`, 'ok', 8000);
+    } catch (err) {
+      btn.disabled = false;
+      alertMsg(esc(err.message));
+    }
+  });
+});
+
 // Fenêtre « transporteur + suivi » : reste ouverte si on change d'onglet (contrairement à prompt())
 function askCarrier(o) {
   return new Promise((resolve) => {

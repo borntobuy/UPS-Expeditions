@@ -627,6 +627,43 @@ app.post(
   }),
 );
 
+// Assurance libre : colis saisi à la main (commande absente de la liste)
+app.post(
+  '/api/insure-free',
+  wrap(async (req, res) => {
+    if (!figural.configured()) throw new Error('Figural non configuré (FIGURAL_API_ID / FIGURAL_API_SECRET)');
+    const b = req.body || {};
+    const t = (k, n = 120) => String(b[k] || '').trim().slice(0, n);
+    const value = Number(String(b.value).replace(',', '.'));
+    if (!(value > 0)) throw new Error('Valeur à assurer manquante');
+    for (const [k, l] of [['name', 'nom'], ['line1', 'adresse'], ['postalCode', 'code postal'], ['city', 'ville'], ['country', 'pays']]) {
+      if (!t(k)) throw new Error(`Champ manquant : ${l}`);
+    }
+    const cur = t('currency', 3).toUpperCase() || 'EUR';
+    const o = {
+      ref: t('ref') || 'sans-commande',
+      address: { name: t('name'), line1: t('line1'), line2: t('line2'), postalCode: t('postalCode', 20), city: t('city'), state: t('state'), country: t('country', 2).toUpperCase(), email: t('email') },
+      parcel: { value, currency: cur, contents: t('contents', 100) },
+      insureBase: { amount: value, currency: cur },
+    };
+    const carrier = t('carrier', 40);
+    const tracking = t('tracking', 60);
+    const ins = {
+      provider: 'figural',
+      ...(await figural.insureParcel(o, tracking || undefined, carrier || undefined)),
+      carrier: carrier || null,
+      tracking: tracking || null,
+      ref: o.ref,
+      name: o.address.name,
+      at: new Date().toISOString(),
+    };
+    update('insurances', {}, (s) => {
+      s[`free:${ins.id}`] = ins;
+    });
+    res.json({ insurance: ins });
+  }),
+);
+
 app.delete(
   '/api/insure-only/:key',
   wrap(async (req, res) => {
