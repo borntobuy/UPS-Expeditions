@@ -193,6 +193,39 @@ app.get(
         currency: n?.currency || s.declared?.currency || s.currency || 'EUR', archived: true,
       });
     }
+    // commandes « traitées ailleurs » ou assurées seules (sans étiquette UPS) que la plateforme ne renvoie plus :
+    // relues sur la plateforme (au plus 'budget' par chargement), puis conservées dans 'snapshots'
+    const snaps = load('snapshots', {});
+    const known = new Set(orders.map((o) => o.key));
+    const extraKeys = [...Object.keys(load('handled', {})), ...Object.keys(load('insurances', {}))]
+      .filter((k) => !k.startsWith('free:') && !known.has(k));
+    for (const key of [...new Set(extraKeys)]) {
+      const [platform, ref] = [key.split(':')[0], key.slice(key.indexOf(':') + 1)];
+      const m = PLATFORMS[platform];
+      let n = snaps[key]?.snapshot;
+      if (!n && budget > 0 && m?.fetchOne && m.configured() && m.connected() && !(snaps[key]?.tryAt && Date.now() - snaps[key].tryAt < 3600e3)) {
+        budget--;
+        try {
+          const f = await m.fetchOne(ref);
+          n = {
+            date: f.date, buyer: f.buyer, address: f.address, currency: f.currency,
+            goodsValue: f.goodsValue || 0, shippingPaid: f.shippingPaid || 0,
+            items: f.items.map((i) => ({ title: i.title, qty: i.qty, image: i.image || '' })),
+          };
+          update('snapshots', {}, (all) => { all[key] = { snapshot: n }; });
+        } catch (e) {
+          console.error(`Relecture ${key} : ${e.message}`);
+          update('snapshots', {}, (all) => { all[key] = { tryAt: Date.now() }; });
+        }
+      }
+      if (!m) continue;
+      orders.push({
+        key, platform, ref, date: n?.date || load('handled', {})[key]?.at || load('insurances', {})[key]?.at || null, buyer: n?.buyer || '',
+        address: { name: '', company: '', line1: '', line2: '', city: '', state: '', postalCode: '', country: '', phone: '', email: '', ...(n?.address || {}) },
+        items: n?.items?.length ? n.items : [{ title: 'Commande expédiée (détails indisponibles)', qty: 1, image: '' }],
+        goodsValue: n?.goodsValue || 0, shippingPaid: n?.shippingPaid || 0, currency: n?.currency || 'EUR', archived: true,
+      });
+    }
     orders = orders
       .map((o) => ({
         ...o,
