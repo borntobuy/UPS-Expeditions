@@ -823,6 +823,37 @@ $('#quoteForm').addEventListener('submit', async (ev) => {
   }
 });
 
+// Historique des envois enregistrés
+$('#histBtn').addEventListener('click', async () => {
+  const d = document.createElement('div');
+  d.className = 'modal-bg';
+  d.innerHTML = `<div class="modal wide"><h3>Historique des envois</h3>
+    <input id="histQ" placeholder="Rechercher : nom, n° de commande, suivi, pays…" autocomplete="off">
+    <div id="histList" class="hist muted">Chargement…</div>
+    <div class="row"><button type="button" class="btn" data-x>Fermer</button></div></div>`;
+  document.body.appendChild(d);
+  d.querySelector('[data-x]').addEventListener('click', () => d.remove());
+  let items = [];
+  const draw = () => {
+    const q = d.querySelector('#histQ').value.trim().toLowerCase();
+    const rows = items.filter((i) => !q || JSON.stringify([i.ref, i.name, i.country, i.tracking, i.service, i.insurance?.tracking]).toLowerCase().includes(q));
+    d.querySelector('#histList').innerHTML = rows.length ? rows.map((i) => {
+      const ins = i.insurance;
+      const insTxt = !ins ? '' : ins.error ? `<span class="error">assurance : ${esc(ins.error)}</span>` : ins.id ? `<span class="tag ins">assuré ${fmt(ins.value, 'EUR')} · frais ${fmt(ins.price, ins.currency)}</span>` : '';
+      return `<div class="hrow ${i.voided ? 'void' : ''}"><div><strong>${esc(i.name || '')}</strong> ${esc(i.country || '')} · <span class="muted">${esc(PLAT[i.platform] || '')} ${esc(i.ref || '')} · ${esc(fdate(i.at))}</span></div>
+        <div>${esc(i.service || '')}${i.total != null ? ` · ${fmt(i.total, i.currency)}` : ''}${i.voided ? ' · <em>annulé</em>' : ''}${i.declared?.value ? ` · douane ${fmt(i.declared.value, i.declared.currency)}` : ''}</div>
+        <div class="muted">${(i.tracking || []).map(esc).join(', ')} ${(i.labels || []).map((u) => `<a href="${esc(u)}" target="_blank">Étiquette</a>`).join(' ')} ${i.invoiceUrl ? `<a href="${esc(i.invoiceUrl)}" target="_blank">Facture</a>` : ''} ${insTxt}</div></div>`;
+    }).join('') : 'Aucun envoi.';
+  };
+  try {
+    items = (await api('/api/history')).items;
+    draw();
+  } catch (err) {
+    d.querySelector('#histList').textContent = err.message;
+  }
+  d.querySelector('#histQ').addEventListener('input', draw);
+});
+
 // Assurance d'un colis sans commande de départ (formulaire libre)
 $('#freeInsBtn').addEventListener('click', () => {
   const d = document.createElement('div');
