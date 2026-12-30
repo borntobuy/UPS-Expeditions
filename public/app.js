@@ -239,7 +239,7 @@ const insTag = (i) => !i ? '' : i.error
 const extrasHtml = (o) => {
   const ex = o.insurance?.extras || [];
   return `${ex.map((x) => `<div class="shipped"><span class="tag ins">Colis assuré en plus (Figural) · valeur ${fmt(x.value, 'EUR')} · frais ${fmt(x.price, x.currency)}${x.tracking ? ` · ${esc(x.carrier || '')} ${esc(x.tracking)}` : ''}</span></div>`).join('')}
-    ${o.shipment || o.insurance || o.handled ? `<button class="btn small" data-insure-extra="${esc(o.key)}" title="Assure un autre colis de cette commande, avec les mêmes informations">Assurer un autre colis</button>` : ''}`;
+    ${o.shipment?.insurance?.id || o.insurance?.id || o.insurance?.extras?.length ? `<button class="btn small" data-insure-extra="${esc(o.key)}" title="Assure un autre colis de cette commande, avec les mêmes informations">Assurer un autre colis</button>` : ''}`;
 };
 
 function resultHtml(o) {
@@ -559,7 +559,7 @@ function markMissing(o) {
   return bad || !okC || !okH;
 }
 
-const payload = (o) => ({ key: o.key, platform: o.platform, ref: o.ref, address: o.address, parcel: o.parcel, vat: o.vat, currency: o.currency, insureBase: { amount: (Number(o.goodsValue) || 0) + (Number(o.shippingPaid) || 0), currency: o.currency } });
+const payload = (o) => ({ key: o.key, platform: o.platform, ref: o.ref, address: o.address, parcel: o.parcel, vat: o.vat, currency: o.currency, image: o.items?.find((i) => i.image)?.image || '', insureBase: { amount: (Number(o.goodsValue) || 0) + (Number(o.shippingPaid) || 0), currency: o.currency } });
 
 $('#ratesBtn').addEventListener('click', async () => {
   const sel = selectedPending();

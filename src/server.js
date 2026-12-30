@@ -163,7 +163,7 @@ app.get(
       orders.push({
         key: s.key, platform: s.platform, ref: s.ref, date: s.createdAt, buyer: s.name || '',
         address: { name: s.name || '', company: '', line1: '', line2: '', city: '', state: '', postalCode: '', country: s.country || '', phone: '', email: '', ...(s.address || {}) },
-        items: [{ title: s.contents || 'Colis expédié', qty: 1 }],
+        items: [{ title: s.contents || 'Colis expédié', qty: 1, image: s.image || '' }],
         goodsValue: s.declared?.value || 0, currency: s.declared?.currency || s.currency || 'EUR', archived: true,
       });
     }
@@ -524,6 +524,7 @@ app.post(
           declared: { value: Number(o.parcel?.value) || null, currency: o.parcel?.currency || null },
           address: o.address,
           contents: String(o.parcel?.contents || '').slice(0, 100),
+          image: String(o.image || '').slice(0, 500),
           total: r.total,
           currency: r.currency,
           createdAt: new Date().toISOString(),
