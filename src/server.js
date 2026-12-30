@@ -648,6 +648,19 @@ app.post(
 );
 
 // 2e colis (ou suivant) assuré pour la même commande : mêmes informations, autre transporteur/suivi
+app.delete(
+  '/api/insure-extra/:key/:id',
+  wrap(async (req, res) => {
+    const cur = load('insurances', {})[req.params.key];
+    if (!cur?.extras?.some((x) => x.id === req.params.id)) throw new Error('Assurance introuvable');
+    await figural.cancelParcel(req.params.id); // possible dans les 12 h suivant la création
+    update('insurances', {}, (s) => {
+      s[req.params.key].extras = s[req.params.key].extras.filter((x) => x.id !== req.params.id);
+    });
+    res.json({ ok: true });
+  }),
+);
+
 app.post(
   '/api/insure-extra/:key',
   wrap(async (req, res) => {
@@ -657,6 +670,18 @@ app.post(
     o.parcel = o.parcel || { value: o.insureBase.amount, currency: o.insureBase.currency, contents: '' };
     const carrier = String(req.body?.carrier || '').trim().slice(0, 40);
     const tracking = String(req.body?.tracking || '').trim().slice(0, 60);
+    // garde-fou : un même n° de suivi ne s'assure qu'une fois (sinon double frais)
+    if (tracking) {
+      const cur0 = load('insurances', {})[req.params.key];
+      const known = [
+        ...(load('shipments', {})[req.params.key]?.tracking || []),
+        cur0?.tracking,
+        ...(cur0?.extras || []).map((x) => x.tracking),
+      ].filter(Boolean).map((t) => String(t).replace(/\s/g, '').toUpperCase());
+      if (known.includes(tracking.replace(/\s/g, '').toUpperCase())) {
+        throw new Error(`Le colis ${tracking} est déjà assuré pour cette commande : indiquez le n° de suivi d'un autre colis`);
+      }
+    }
     const ins = {
       provider: 'figural',
       ...(await figural.insureParcel(o, tracking || undefined, carrier || undefined)),

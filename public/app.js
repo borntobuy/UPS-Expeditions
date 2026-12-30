@@ -238,7 +238,8 @@ const insTag = (i) => !i ? '' : i.error
 
 const extrasHtml = (o) => {
   const ex = o.insurance?.extras || [];
-  return `${ex.map((x) => `<div class="shipped"><span class="tag ins">Colis assuré en plus (Figural) · valeur ${fmt(x.value, 'EUR')} · frais ${fmt(x.price, x.currency)}${x.tracking ? ` · ${esc(x.carrier || '')} ${esc(x.tracking)}` : ''}</span></div>`).join('')}
+  return `${ex.map((x) => `<div class="shipped"><span class="tag ins">Colis assuré en plus (Figural) · valeur ${fmt(x.value, 'EUR')} · frais ${fmt(x.price, x.currency)}${x.tracking ? ` · ${esc(x.carrier || '')} ${esc(x.tracking)}` : ''}</span>
+    <button class="btn small danger" data-extra-cancel="${esc(o.key)}" data-extra-id="${esc(x.id)}" title="Annule cette assurance chez Figural (possible dans les 12 h)">Annuler</button></div>`).join('')}
     ${o.shipment?.insurance?.id || o.insurance?.id || o.insurance?.extras?.length ? `<button class="btn small" data-insure-extra="${esc(o.key)}" title="Assure un autre colis de cette commande, avec les mêmes informations">Assurer un autre colis</button>` : ''}`;
 };
 
@@ -472,6 +473,19 @@ $('#orders').addEventListener('click', async (e) => {
       const r = await api(`/api/insure-extra/${encodeURIComponent(k)}`, { method: 'POST', body: { order: payload(o), carrier: info.carrier, tracking: info.tracking } });
       o.insurance = { ...(o.insurance || {}), extras: [...(o.insurance?.extras || []), r.extra] };
       alertMsg(`Colis supplémentaire de ${esc(o.ref)} assuré (${fmt(r.extra.value, 'EUR')}, frais ${fmt(r.extra.price, r.extra.currency)}).`, 'ok', 5000);
+      renderResult(k);
+    } catch (err) {
+      t.disabled = false;
+      alertMsg(esc(err.message));
+    }
+  } else if (t.dataset.extraCancel) {
+    const k = t.dataset.extraCancel;
+    if (!confirm('Annuler cette assurance Figural ? (possible dans les 12 h suivant la création)')) return;
+    t.disabled = true;
+    try {
+      await api(`/api/insure-extra/${encodeURIComponent(k)}/${encodeURIComponent(t.dataset.extraId)}`, { method: 'DELETE' });
+      const o = byKey(k);
+      o.insurance.extras = (o.insurance.extras || []).filter((x) => x.id !== t.dataset.extraId);
       renderResult(k);
     } catch (err) {
       t.disabled = false;
