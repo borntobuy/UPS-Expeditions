@@ -123,27 +123,6 @@ app.put('/api/presets', (req, res) => {
 
 // ---------- Commandes ----------
 
-// Historique : tous les envois / assurances enregistrés, indépendamment de la liste des commandes
-app.get('/api/history', (req, res) => {
-  const ins = load('insurances', {});
-  const ships = Object.values(load('shipments', {})).map((s) => ({
-    kind: 'ups',
-    key: s.key, platform: s.platform, ref: s.ref, name: s.name, country: s.country,
-    service: s.serviceName, tracking: s.tracking, total: s.total, currency: s.currency,
-    declared: s.declared || null, voided: Boolean(s.voided), at: s.createdAt,
-    labels: (s.labels || []).map((l) => l.url), invoiceUrl: s.invoiceUrl || null,
-    insurance: s.insurance || ins[s.key] || null, mock: Boolean(s.mock),
-  }));
-  const shippedKeys = new Set(ships.map((s) => s.key));
-  const others = Object.entries(ins)
-    .filter(([k]) => !shippedKeys.has(k))
-    .map(([k, i]) => ({
-      kind: 'insurance', key: k, ref: i.ref || k.split(':')[1] || k, name: i.name || '', tracking: i.tracking ? [i.tracking] : [],
-      service: `Assurance seule${i.carrier ? ` (${i.carrier})` : ''}`, at: i.at, insurance: i,
-    }));
-  res.json({ items: [...ships, ...others].sort((a, b) => String(b.at).localeCompare(String(a.at))) });
-});
-
 app.get(
   '/api/orders',
   wrap(async (req, res) => {
@@ -531,7 +510,6 @@ app.post(
           tracking: labelFiles.map((l) => l.tracking),
           labels: labelFiles,
           invoiceUrl,
-          declared: { value: Number(o.parcel?.value) || null, currency: o.parcel?.currency || null },
           total: r.total,
           currency: r.currency,
           createdAt: new Date().toISOString(),
