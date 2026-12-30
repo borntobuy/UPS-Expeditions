@@ -156,6 +156,17 @@ app.get(
     const drafts = load('drafts', {});
     const shipments = load('shipments', {});
     orders = [...orders, ...Object.values(load('manual', {}))];  // + envois créés à la main (hors plateformes)
+    // commandes expédiées avec l'outil mais que la plateforme ne renvoie plus (plus « à expédier ») : reconstituées depuis l'enregistrement
+    const have = new Set(orders.map((o) => o.key));
+    for (const s of Object.values(shipments)) {
+      if (s.voided || have.has(s.key)) continue;
+      orders.push({
+        key: s.key, platform: s.platform, ref: s.ref, date: s.createdAt, buyer: s.name || '',
+        address: { name: s.name || '', company: '', line1: '', line2: '', city: '', state: '', postalCode: '', country: s.country || '', phone: '', email: '', ...(s.address || {}) },
+        items: [{ title: s.contents || 'Colis expédié', qty: 1 }],
+        goodsValue: s.declared?.value || 0, currency: s.declared?.currency || s.currency || 'EUR', archived: true,
+      });
+    }
     orders = orders
       .map((o) => ({
         ...o,
@@ -510,6 +521,9 @@ app.post(
           tracking: labelFiles.map((l) => l.tracking),
           labels: labelFiles,
           invoiceUrl,
+          declared: { value: Number(o.parcel?.value) || null, currency: o.parcel?.currency || null },
+          address: o.address,
+          contents: String(o.parcel?.contents || '').slice(0, 100),
           total: r.total,
           currency: r.currency,
           createdAt: new Date().toISOString(),
