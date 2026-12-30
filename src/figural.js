@@ -80,7 +80,8 @@ export async function insureParcel(o, tracking, carrier = 'UPS') {
     send_email: false, // pas d'e-mail automatique envoyé à l'acheteur
   });
   const at = d.attributes || {};
-  return { id: d.id, value, price: (at.price ?? 0) / 100, currency: String(at.currency || 'EUR').toUpperCase() };
+  const parts = { goods: o.goodsValue != null ? Number(o.goodsValue) : null, shipping: Number(o.shippingPaid) || 0, currency: String(o.insureBase?.currency || o.currency || 'EUR').toUpperCase() };
+  return { id: d.id, value, parts, price: (at.price ?? 0) / 100, currency: String(at.currency || 'EUR').toUpperCase() };
 }
 
 /** Annule l'assurance (possible dans les 12 h suivant la création) */

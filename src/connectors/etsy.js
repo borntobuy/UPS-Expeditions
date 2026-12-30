@@ -206,7 +206,8 @@ function mapReceipt(r) {
   // TVA / taxe encaissée par Etsy auprès de l'acheteur (total_vat_cost, sinon total_tax_cost)
   vat: money(r.total_vat_cost) || money(r.total_tax_cost) || 0,
   goodsValue: money(r.subtotal) || money(r.grandtotal),
-  shippingPaid: money(r.total_shipping_cost) || 0,
+  // port payé : total_shipping_cost ; à défaut, déduit du total (grandtotal − articles − taxes), jamais négatif
+  shippingPaid: money(r.total_shipping_cost) || Math.max(0, money(r.grandtotal) - money(r.subtotal) - money(r.total_tax_cost) - money(r.total_vat_cost)),
   currency: (r.subtotal || r.grandtotal)?.currency_code || 'EUR',
   };
 }

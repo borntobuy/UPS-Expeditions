@@ -232,13 +232,14 @@ function syncHtml(o) {
     <button class="btn small" data-sync="${esc(o.key)}">Envoyer le suivi à ${P}</button>`;
 }
 
+const partsTxt = (i) => i?.parts?.goods != null ? ` — marchandises ${fmt(i.parts.goods, i.parts.currency)} + port ${fmt(i.parts.shipping, i.parts.currency)}` : '';
 const insTag = (i) => !i ? '' : i.error
   ? `<span class="tag warn" title="${esc(i.error)}">Assurance : ${esc(i.error)}</span>`
-  : `<span class="tag ins" title="Frais Figural, facturés séparément d'UPS">+ assurance Figural ${fmt(i.price, i.currency)} (valeur assurée ${fmt(i.value, 'EUR')})</span>`;
+  : `<span class="tag ins" title="Frais Figural, facturés séparément d'UPS">+ assurance Figural ${fmt(i.price, i.currency)} (valeur assurée ${fmt(i.value, 'EUR')}${partsTxt(i)})</span>`;
 
 const extrasHtml = (o) => {
   const ex = o.insurance?.extras || [];
-  return `${ex.map((x) => `<div class="shipped"><span class="tag ins">Colis assuré en plus (Figural) · valeur ${fmt(x.value, 'EUR')} · frais ${fmt(x.price, x.currency)}${x.tracking ? ` · ${esc(x.carrier || '')} ${esc(x.tracking)}` : ''}</span>
+  return `${ex.map((x) => `<div class="shipped"><span class="tag ins">Colis assuré en plus (Figural) · valeur ${fmt(x.value, 'EUR')}${partsTxt(x)} · frais ${fmt(x.price, x.currency)}${x.tracking ? ` · ${esc(x.carrier || '')} ${esc(x.tracking)}` : ''}</span>
     <button class="btn small danger" data-extra-cancel="${esc(o.key)}" data-extra-id="${esc(x.id)}" title="Annule cette assurance chez Figural (possible dans les 12 h)">Annuler</button></div>`).join('')}
     ${o.shipment?.insurance?.id || o.insurance?.id || o.insurance?.extras?.length ? `<button class="btn small" data-insure-extra="${esc(o.key)}" title="Assure un autre colis de cette commande, avec les mêmes informations">Assurer un autre colis</button>` : ''}`;
 };
@@ -270,7 +271,7 @@ function resultHtml0(o) {
   const err = state.errors[o.key];
   const r = state.rates[o.key];
   if (o.insurance?.id) {
-    return `<div class="shipped"><span class="tag ins">Assurée seule (Figural) · valeur ${fmt(o.insurance.value, 'EUR')} · frais ${fmt(o.insurance.price, o.insurance.currency)}${o.insurance.tracking ? ` · ${esc(o.insurance.carrier || '')} ${esc(o.insurance.tracking)}` : ''}</span>
+    return `<div class="shipped"><span class="tag ins">Assurée seule (Figural) · valeur ${fmt(o.insurance.value, 'EUR')}${partsTxt(o.insurance)} · frais ${fmt(o.insurance.price, o.insurance.currency)}${o.insurance.tracking ? ` · ${esc(o.insurance.carrier || '')} ${esc(o.insurance.tracking)}` : ''}</span>
       ${o.insurance.platformSync ? (o.insurance.platformSync.ok ? `<span class="tag">Suivi envoyé à ${PLAT[o.platform]}</span>` : `<span class="error" title="${esc(o.insurance.platformSync.error)}">Suivi non envoyé à ${PLAT[o.platform]} : ${esc(o.insurance.platformSync.error)}</span>`) : ''}
       <button class="btn small danger" data-insure-cancel="${esc(o.key)}">Annuler l'assurance</button></div>${ratesPart(o, r, err)}`;
   }
