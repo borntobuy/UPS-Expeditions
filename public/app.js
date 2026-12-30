@@ -574,7 +574,7 @@ function markMissing(o) {
   return bad || !okC || !okH;
 }
 
-const payload = (o) => ({ key: o.key, platform: o.platform, ref: o.ref, address: o.address, parcel: o.parcel, vat: o.vat, currency: o.currency, image: o.items?.find((i) => i.image)?.image || '', goodsValue: o.goodsValue, shippingPaid: o.shippingPaid, items: (o.items || []).map((i) => ({ title: i.title, qty: i.qty, image: i.image || '' })), date: o.date, buyer: o.buyer, insureBase: { amount: (Number(o.goodsValue) || 0) + (Number(o.shippingPaid) || 0), currency: o.currency } });
+const payload = (o) => ({ key: o.key, platform: o.platform, ref: o.ref, address: o.address, parcel: o.parcel, vat: o.vat, currency: o.currency, image: o.items?.find((i) => i.image)?.image || '', goodsValue: o.goodsValue, shippingPaid: o.shippingPaid, items: (o.items || []).map((i) => ({ title: i.title, qty: i.qty, image: i.image || '' })), date: o.date, buyer: o.buyer, archived: Boolean(o.archived), insureBase: { amount: (Number(o.goodsValue) || 0) + (Number(o.shippingPaid) || 0), currency: o.currency } });
 
 $('#ratesBtn').addEventListener('click', async () => {
   const sel = selectedPending();

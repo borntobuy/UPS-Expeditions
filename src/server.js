@@ -588,6 +588,41 @@ app.post(
   }),
 );
 
+/**
+ * Base d'assurance (marchandises + port) fiable pour une commande déjà expédiée dont la plateforme ne renvoie plus la fiche :
+ * lue sur l'enregistrement, sinon relue sur la plateforme à l'instant. En cas d'échec on refuse plutôt que d'assurer une valeur fausse.
+ */
+async function trustedBase(key, o) {
+  if (!o.archived) return o;
+  const rec = load('shipments', {})[key];
+  let snap = rec?.snapshot;
+  if (!snap) {
+    const m = rec && !config.mock && PLATFORMS[rec.platform];
+    if (!m?.fetchOne || !m.configured() || !m.connected()) throw new Error('Commande introuvable sur la plateforme : valeur à assurer non déterminable (utilisez « Assurer un colis » en saisissant la valeur)');
+    let f;
+    try {
+      f = await m.fetchOne(rec.platform === 'shopify' ? key.split(':')[1] : rec.ref);
+    } catch (e) {
+      throw new Error(`Impossible de relire la commande sur ${rec.platform} pour calculer la valeur à assurer (${e.message}). Rien n'a été assuré.`);
+    }
+    snap = {
+      date: f.date, buyer: f.buyer, address: f.address, currency: f.currency,
+      goodsValue: f.goodsValue || 0, shippingPaid: f.shippingPaid || 0,
+      items: f.items.map((i) => ({ title: i.title, qty: i.qty, image: i.image || '' })),
+    };
+    update('shipments', {}, (all) => {
+      if (all[key]) all[key].snapshot = snap;
+    });
+  }
+  const amount = (Number(snap.goodsValue) || 0) + (Number(snap.shippingPaid) || 0);
+  if (!(amount > 0)) throw new Error('Valeur de la commande nulle : rien assuré');
+  o.goodsValue = snap.goodsValue;
+  o.shippingPaid = snap.shippingPaid;
+  o.currency = snap.currency;
+  o.insureBase = { amount, currency: snap.currency };
+  return o;
+}
+
 // Assurer après coup une étiquette déjà créée (Figural, valeur = marchandises + port en EUR)
 app.post(
   '/api/insure/:key',
@@ -598,6 +633,7 @@ app.post(
     if (!figural.configured()) throw new Error('Figural non configuré (FIGURAL_API_ID / FIGURAL_API_SECRET)');
     const o = req.body?.order;
     if (!o?.address || !o?.parcel) throw new Error('Commande introuvable');
+    await trustedBase(req.params.key, o);
     const ins = { provider: 'figural', ...(await figural.insureParcel(o, rec.tracking[0])) };
     update('shipments', {}, (s) => {
       s[req.params.key].insurance = ins;
@@ -667,6 +703,7 @@ app.post(
     if (!figural.configured()) throw new Error('Figural non configuré (FIGURAL_API_ID / FIGURAL_API_SECRET)');
     const o = req.body?.order;
     if (!o?.address || !o?.insureBase) throw new Error('Commande introuvable');
+    await trustedBase(req.params.key, o);
     o.parcel = o.parcel || { value: o.insureBase.amount, currency: o.insureBase.currency, contents: '' };
     const carrier = String(req.body?.carrier || '').trim().slice(0, 40);
     const tracking = String(req.body?.tracking || '').trim().slice(0, 60);
