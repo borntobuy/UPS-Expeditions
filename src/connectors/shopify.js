@@ -102,6 +102,61 @@ const QUERY = `query UnshippedOrders($q: String!) {
   }
 }`;
 
+function mapOrder(o, keepThumb = false) {
+  const shipments = load('shipments', {});
+  const hideThumb = (key) => shippedInApp(key, shipments);
+  const a = o.shippingAddress;
+  const sub = o.currentSubtotalPriceSet?.shopMoney;
+  return {
+    key: `shopify:${o.legacyResourceId}`,
+    platform: 'shopify',
+    ref: o.name,
+    date: o.createdAt,
+    buyer: a.name || o.email || '',
+    address: {
+      name: a.name || '',
+      company: a.company || '',
+      line1: a.address1 || '',
+      line2: a.address2 || '',
+      city: a.city || '',
+      state: a.provinceCode || a.province || '',
+      postalCode: a.zip || '',
+      country: a.countryCodeV2 || '',
+      phone: a.phone || o.phone || '',
+      email: o.email || '',
+    },
+    items: (o.lineItems?.nodes || []).map((li) => ({
+      title: li.title,
+      sku: li.sku || '',
+      image: !keepThumb && hideThumb(`shopify:${o.legacyResourceId}`) ? '' : li.image?.url || '',
+      qty: li.quantity,
+      price: Number(li.originalTotalSet?.shopMoney?.amount || 0),
+    })),
+    goodsValue: Number(sub?.amount || 0),
+    shippingPaid: Number(o.currentShippingPriceSet?.shopMoney?.amount || 0),
+    currency: sub?.currencyCode || 'EUR',
+  };
+}
+
+const ONE = `query One($id: ID!) {
+  order(id: $id) {
+    id legacyResourceId name createdAt email phone
+    shippingAddress { name company address1 address2 city provinceCode province zip countryCodeV2 phone }
+    currentSubtotalPriceSet { shopMoney { amount currencyCode } }
+    currentShippingPriceSet { shopMoney { amount currencyCode } }
+    lineItems(first: 30) { nodes { title sku quantity image { url(transform: { maxWidth: 200, maxHeight: 200 }) } originalTotalSet { shopMoney { amount currencyCode } } } }
+  }
+}`;
+
+/** Une commande précise (même déjà expédiée), au même format que fetchOrders */
+export async function fetchOne(legacyId) {
+  const d = await gql(ONE, { id: `gid://shopify/Order/${legacyId}` });
+  if (!d?.order?.shippingAddress) throw new Error('Commande Shopify introuvable');
+  const o = mapOrder(d.order, true);
+  for (const i of o.items) if (!i.image) i.image = '';
+  return o;
+}
+
 export async function fetchOrders(retried = false) {
   const r = await fetch(`https://${s().shop}/admin/api/${s().apiVersion}/graphql.json`, {
     method: 'POST',
@@ -127,43 +182,7 @@ export async function fetchOrders(retried = false) {
     throw new Error(msg || `HTTP ${r.status}`);
   }
 
-  const shipments = load('shipments', {});
-  const hideThumb = (key) => shippedInApp(key, shipments);
-  return (j.data?.orders?.nodes || [])
-    .filter((o) => o.shippingAddress)
-    .map((o) => {
-      const a = o.shippingAddress;
-      const sub = o.currentSubtotalPriceSet?.shopMoney;
-      return {
-        key: `shopify:${o.legacyResourceId}`,
-        platform: 'shopify',
-        ref: o.name,
-        date: o.createdAt,
-        buyer: a.name || o.email || '',
-        address: {
-          name: a.name || '',
-          company: a.company || '',
-          line1: a.address1 || '',
-          line2: a.address2 || '',
-          city: a.city || '',
-          state: a.provinceCode || a.province || '',
-          postalCode: a.zip || '',
-          country: a.countryCodeV2 || '',
-          phone: a.phone || o.phone || '',
-          email: o.email || '',
-        },
-        items: (o.lineItems?.nodes || []).map((li) => ({
-          title: li.title,
-          sku: li.sku || '',
-          image: hideThumb(`shopify:${o.legacyResourceId}`) ? '' : li.image?.url || '',
-          qty: li.quantity,
-          price: Number(li.originalTotalSet?.shopMoney?.amount || 0),
-        })),
-        goodsValue: Number(sub?.amount || 0),
-        shippingPaid: Number(o.currentShippingPriceSet?.shopMoney?.amount || 0),
-        currency: sub?.currencyCode || 'EUR',
-      };
-    });
+  return (j.data?.orders?.nodes || []).filter((o) => o.shippingAddress).map(mapOrder);
 }
 
 // ---------- Envoi du numéro de suivi (fulfillmentCreate) ----------

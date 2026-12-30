@@ -176,44 +176,42 @@ export async function fetchOrders() {
   }
 }
 
-async function fetchFresh() {
-  const id = await shopId();
-  const j = await get(
-    `/application/shops/${id}/receipts?was_paid=true&was_shipped=false&was_canceled=false&limit=100`,
-  );
-  const orders = (j.results || []).map((r) => ({
-    key: `etsy:${r.receipt_id}`,
-    platform: 'etsy',
-    ref: String(r.receipt_id),
-    date: new Date(r.create_timestamp * 1000).toISOString(),
-    buyer: r.name || '',
-    address: {
-      name: r.name || '',
-      company: '',
-      line1: r.first_line || '',
-      line2: r.second_line || '',
-      city: r.city || '',
-      state: r.state || '',
-      postalCode: r.zip || '',
-      country: r.country_iso || '',
-      phone: '',
-      email: r.buyer_email || '',
-    },
-    items: (r.transactions || []).map((t) => ({
-      title: String(t.title || '').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>'),
-      sku: t.sku || '',
-      listingId: t.listing_id,
-      imageId: t.listing_image_id,
-      qty: t.quantity,
-      price: money(t.price) * (t.quantity || 1),
-    })),
-    // TVA / taxe encaissée par Etsy auprès de l'acheteur (total_vat_cost, sinon total_tax_cost)
-    vat: money(r.total_vat_cost) || money(r.total_tax_cost) || 0,
-    goodsValue: money(r.subtotal) || money(r.grandtotal),
-    shippingPaid: money(r.total_shipping_cost) || 0,
-    currency: (r.subtotal || r.grandtotal)?.currency_code || 'EUR',
-  }));
+function mapReceipt(r) {
+  return {
+  key: `etsy:${r.receipt_id}`,
+  platform: 'etsy',
+  ref: String(r.receipt_id),
+  date: new Date(r.create_timestamp * 1000).toISOString(),
+  buyer: r.name || '',
+  address: {
+    name: r.name || '',
+    company: '',
+    line1: r.first_line || '',
+    line2: r.second_line || '',
+    city: r.city || '',
+    state: r.state || '',
+    postalCode: r.zip || '',
+    country: r.country_iso || '',
+    phone: '',
+    email: r.buyer_email || '',
+  },
+  items: (r.transactions || []).map((t) => ({
+    title: String(t.title || '').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>'),
+    sku: t.sku || '',
+    listingId: t.listing_id,
+    imageId: t.listing_image_id,
+    qty: t.quantity,
+    price: money(t.price) * (t.quantity || 1),
+  })),
+  // TVA / taxe encaissée par Etsy auprès de l'acheteur (total_vat_cost, sinon total_tax_cost)
+  vat: money(r.total_vat_cost) || money(r.total_tax_cost) || 0,
+  goodsValue: money(r.subtotal) || money(r.grandtotal),
+  shippingPaid: money(r.total_shipping_cost) || 0,
+  currency: (r.subtotal || r.grandtotal)?.currency_code || 'EUR',
+  };
+}
 
+async function addThumbs(orders) {
   // miniature : image principale de l'annonce (getListingImage → url_170x135) ;
   // à défaut (image non indiquée sur la transaction, annonce retirée…) : 1re image de l'annonce (getListingImages)
   const pairs = orders.flatMap((o) => o.items.map((i) => [o.key, i])).filter(([, i]) => i.listingId);
@@ -241,6 +239,24 @@ async function fetchFresh() {
     delete i.listingId;
     delete i.imageId;
   }
+}
+
+/** Un reçu précis (même déjà expédié), au même format que fetchOrders */
+export async function fetchOne(receiptId) {
+  const id = await shopId();
+  const r = await get(`/application/shops/${id}/receipts/${encodeURIComponent(receiptId)}`);
+  const orders = [mapReceipt(r)];
+  await addThumbs(orders);
+  return orders[0];
+}
+
+async function fetchFresh() {
+  const id = await shopId();
+  const j = await get(
+    `/application/shops/${id}/receipts?was_paid=true&was_shipped=false&was_canceled=false&limit=100`,
+  );
+  const orders = (j.results || []).map(mapReceipt);
+  await addThumbs(orders);
   return orders;
 }
 

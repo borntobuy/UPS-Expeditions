@@ -119,57 +119,47 @@ async function itemImage(legacyItemId, legacyVariationId) {
   return j.image?.imageUrl || j.thumbnailImages?.[0]?.imageUrl || '';
 }
 
-export async function fetchOrders() {
-  const tok = await accessToken();
-  const filter = encodeURIComponent('orderfulfillmentstatus:{NOT_STARTED|IN_PROGRESS}');
-  const r = await fetch(`${API}/sell/fulfillment/v1/order?filter=${filter}&limit=100`, {
-    headers: { Authorization: `Bearer ${tok}`, 'Content-Type': 'application/json' },
-  });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j?.errors?.[0]?.longMessage || j?.errors?.[0]?.message || `HTTP ${r.status}`);
+function mapOrder(o) {
+  const st = o.fulfillmentStartInstructions?.[0]?.shippingStep?.shipTo || {};
+  const a = st.contactAddress || {};
+  return {
+    key: `ebay:${o.orderId}`,
+    platform: 'ebay',
+    ref: o.orderId,
+    date: o.creationDate,
+    buyer: o.buyer?.username || '',
+    address: {
+      name: st.fullName || '',
+      company: st.companyName || '',
+      line1: a.addressLine1 || '',
+      line2: a.addressLine2 || '',
+      city: a.city || '',
+      state: a.stateOrProvince || '',
+      postalCode: a.postalCode || '',
+      country: a.countryCode || '',
+      phone: st.primaryPhone?.phoneNumber || '',
+      email: st.email || '',
+    },
+    items: (o.lineItems || []).map((li) => ({
+      title: li.title,
+      sku: li.sku || '',
+      legacyItemId: li.legacyItemId,
+      legacyVariationId: li.legacyVariationId,
+      qty: li.quantity,
+      price: Number(li.lineItemCost?.value || 0),
+    })),
+    // valeur des marchandises (hors port) = base de la valeur déclarée
+    goodsValue: Number(
+      o.pricingSummary?.priceSubtotal?.value ?? o.pricingSummary?.total?.value ?? 0,
+    ),
+    // port payé par l'acheteur (base de l'assurance avec la valeur des marchandises)
+    shippingPaid: Number(o.pricingSummary?.deliveryCost?.value || 0),
+    currency:
+      o.pricingSummary?.priceSubtotal?.currency || o.pricingSummary?.total?.currency || 'EUR',
+  };
+}
 
-  const orders = (j.orders || [])
-    .filter((o) => o.orderPaymentStatus === 'PAID' && o.cancelStatus?.cancelState !== 'CANCELED')
-    .map((o) => {
-      const st = o.fulfillmentStartInstructions?.[0]?.shippingStep?.shipTo || {};
-      const a = st.contactAddress || {};
-      return {
-        key: `ebay:${o.orderId}`,
-        platform: 'ebay',
-        ref: o.orderId,
-        date: o.creationDate,
-        buyer: o.buyer?.username || '',
-        address: {
-          name: st.fullName || '',
-          company: st.companyName || '',
-          line1: a.addressLine1 || '',
-          line2: a.addressLine2 || '',
-          city: a.city || '',
-          state: a.stateOrProvince || '',
-          postalCode: a.postalCode || '',
-          country: a.countryCode || '',
-          phone: st.primaryPhone?.phoneNumber || '',
-          email: st.email || '',
-        },
-        items: (o.lineItems || []).map((li) => ({
-          title: li.title,
-          sku: li.sku || '',
-          legacyItemId: li.legacyItemId,
-          legacyVariationId: li.legacyVariationId,
-          qty: li.quantity,
-          price: Number(li.lineItemCost?.value || 0),
-        })),
-        // valeur des marchandises (hors port) = base de la valeur déclarée
-        goodsValue: Number(
-          o.pricingSummary?.priceSubtotal?.value ?? o.pricingSummary?.total?.value ?? 0,
-        ),
-        // port payé par l'acheteur (base de l'assurance avec la valeur des marchandises)
-        shippingPaid: Number(o.pricingSummary?.deliveryCost?.value || 0),
-        currency:
-          o.pricingSummary?.priceSubtotal?.currency || o.pricingSummary?.total?.currency || 'EUR',
-      };
-    });
-
+async function addThumbs(orders) {
   const pairs = orders.flatMap((o) => o.items.map((i) => [o.key, i])).filter(([, i]) => i.legacyItemId);
   await eachLimit(pairs, 3, async ([orderKey, i]) => {
     i.image = await cachedThumb(
@@ -182,8 +172,38 @@ export async function fetchOrders() {
     delete i.legacyItemId;
     delete i.legacyVariationId;
   }
+}
+
+/** Une commande précise (même déjà expédiée), au même format que fetchOrders */
+export async function fetchOne(orderId) {
+  const tok = await accessToken();
+  const r = await fetch(`${API}/sell/fulfillment/v1/order/${encodeURIComponent(orderId)}`, {
+    headers: { Authorization: `Bearer ${tok}`, 'Content-Type': 'application/json' },
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j?.errors?.[0]?.longMessage || j?.errors?.[0]?.message || `HTTP ${r.status}`);
+  const orders = [mapOrder(j)];
+  await addThumbs(orders);
+  return orders[0];
+}
+
+export async function fetchOrders() {
+  const tok = await accessToken();
+  const filter = encodeURIComponent('orderfulfillmentstatus:{NOT_STARTED|IN_PROGRESS}');
+  const r = await fetch(`${API}/sell/fulfillment/v1/order?filter=${filter}&limit=100`, {
+    headers: { Authorization: `Bearer ${tok}`, 'Content-Type': 'application/json' },
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j?.errors?.[0]?.longMessage || j?.errors?.[0]?.message || `HTTP ${r.status}`);
+
+  const orders = (j.orders || [])
+    .filter((o) => o.orderPaymentStatus === 'PAID' && o.cancelStatus?.cancelState !== 'CANCELED')
+    .map(mapOrder);
+
+  await addThumbs(orders);
   return orders;
 }
+
 
 /**
  * Marque la commande expédiée sur eBay avec le numéro de suivi UPS

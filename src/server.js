@@ -156,15 +156,41 @@ app.get(
     const drafts = load('drafts', {});
     const shipments = load('shipments', {});
     orders = [...orders, ...Object.values(load('manual', {}))];  // + envois créés à la main (hors plateformes)
-    // commandes expédiées avec l'outil mais que la plateforme ne renvoie plus (plus « à expédier ») : reconstituées depuis l'enregistrement
+    // commandes expédiées avec l'outil mais que la plateforme ne renvoie plus (plus « à expédier ») :
+    // reconstituées depuis l'enregistrement ; pour les anciens envois, relues une fois sur la plateforme (par numéro de commande)
     const have = new Set(orders.map((o) => o.key));
-    for (const s of Object.values(shipments)) {
-      if (s.voided || have.has(s.key)) continue;
+    const orphans = Object.values(shipments).filter((s) => !s.voided && !have.has(s.key));
+    let budget = 4; // limite d'appels aux plateformes par chargement
+    for (const s of orphans) {
+      if (!s.snapshot && budget > 0 && PLATFORMS[s.platform]?.fetchOne && PLATFORMS[s.platform].configured() && PLATFORMS[s.platform].connected()
+          && !(s.snapshotTry && Date.now() - s.snapshotTry < 3600e3)) {
+        budget--;
+        let snap = null;
+        try {
+          const f = await PLATFORMS[s.platform].fetchOne(s.platform === 'shopify' ? s.key.split(':')[1] : s.ref);
+          snap = {
+            date: f.date, buyer: f.buyer, address: f.address, currency: f.currency,
+            goodsValue: f.goodsValue || 0, shippingPaid: f.shippingPaid || 0,
+            items: f.items.map((i) => ({ title: i.title, qty: i.qty, image: i.image || '' })),
+          };
+        } catch (e) {
+          console.error(`Relecture ${s.key} : ${e.message}`);
+        }
+        update('shipments', {}, (all) => {
+          if (all[s.key]) {
+            if (snap) all[s.key].snapshot = snap;
+            else all[s.key].snapshotTry = Date.now();
+          }
+        });
+        if (snap) s.snapshot = snap;
+      }
+      const n = s.snapshot;
       orders.push({
-        key: s.key, platform: s.platform, ref: s.ref, date: s.createdAt, buyer: s.name || '',
-        address: { name: s.name || '', company: '', line1: '', line2: '', city: '', state: '', postalCode: '', country: s.country || '', phone: '', email: '', ...(s.address || {}) },
-        items: [{ title: s.contents || 'Colis expédié', qty: 1, image: s.image || '' }],
-        goodsValue: s.declared?.value || 0, currency: s.declared?.currency || s.currency || 'EUR', archived: true,
+        key: s.key, platform: s.platform, ref: s.ref, date: n?.date || s.createdAt, buyer: n?.buyer || s.name || '',
+        address: { name: s.name || '', company: '', line1: '', line2: '', city: '', state: '', postalCode: '', country: s.country || '', phone: '', email: '', ...(n?.address || s.address || {}) },
+        items: n?.items?.length ? n.items : [{ title: s.contents || 'Colis expédié', qty: 1, image: s.image || '' }],
+        goodsValue: n?.goodsValue || s.declared?.value || 0, shippingPaid: n?.shippingPaid || 0,
+        currency: n?.currency || s.declared?.currency || s.currency || 'EUR', archived: true,
       });
     }
     orders = orders
@@ -525,6 +551,11 @@ app.post(
           address: o.address,
           contents: String(o.parcel?.contents || '').slice(0, 100),
           image: String(o.image || '').slice(0, 500),
+          snapshot: {
+            date: o.date || null, buyer: o.buyer || '', address: o.address, currency: o.currency,
+            goodsValue: Number(o.goodsValue) || 0, shippingPaid: Number(o.shippingPaid) || 0,
+            items: (Array.isArray(o.items) ? o.items : []).slice(0, 30).map((i) => ({ title: String(i.title || '').slice(0, 200), qty: i.qty, image: String(i.image || '').slice(0, 500) })),
+          },
           total: r.total,
           currency: r.currency,
           createdAt: new Date().toISOString(),
