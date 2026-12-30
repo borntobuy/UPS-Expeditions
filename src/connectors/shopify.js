@@ -157,6 +157,19 @@ export async function fetchOne(legacyId) {
   return o;
 }
 
+/** Commandes déjà expédiées créées depuis `days` jours */
+export async function fetchShipped(days) {
+  const since = new Date(Date.now() - days * 864e5).toISOString().slice(0, 10);
+  const r = await fetch(`https://${s().shop}/admin/api/${s().apiVersion}/graphql.json`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Shopify-Access-Token': await token() },
+    body: JSON.stringify({ query: QUERY, variables: { q: `financial_status:paid AND fulfillment_status:shipped AND created_at:>=${since}` } }),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.errors) throw new Error(Array.isArray(j.errors) ? j.errors.map((e) => e.message).join(' | ') : j.errors || `HTTP ${r.status}`);
+  return (j.data?.orders?.nodes || []).filter((o) => o.shippingAddress).map((o) => mapOrder(o, true));
+}
+
 export async function fetchOrders(retried = false) {
   const r = await fetch(`https://${s().shop}/admin/api/${s().apiVersion}/graphql.json`, {
     method: 'POST',

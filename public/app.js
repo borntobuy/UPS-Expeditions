@@ -148,6 +148,12 @@ async function loadOrders() {
         parcel: old?.parcel || cleanHs({ ...defaultParcel(o), ...(o.draft?.parcel || {}) }),
       };
     });
+    // expédiées chargées depuis les plateformes : conservées après une actualisation
+    for (const x of state.ext || []) {
+      const i = state.orders.findIndex((o) => o.key === x.key);
+      if (i < 0) state.orders.push(x);
+      else if (!state.orders[i].shipment && !state.orders[i].handled) state.orders[i] = { ...state.orders[i], archived: true };
+    }
     const keys = new Set(state.orders.map((o) => o.key));
     state.sel = new Set([...state.sel].filter((k) => keys.has(k)));
     render();
@@ -159,7 +165,7 @@ async function loadOrders() {
 }
 
 const byKey = (k) => state.orders.find((o) => o.key === k);
-const isDone = (o) => Boolean(o.shipment || o.handled);
+const isDone = (o) => Boolean(o.shipment || o.handled || o.archived);
 const visible = () => state.orders.filter((o) => !($('#hideShipped').checked && isDone(o) && !state.sessionShipped.includes(o.key)));
 
 // poids volumétrique UPS : L×l×H / 5000, sur les dimensions arrondies au cm supérieur (comme envoyées à UPS)
@@ -270,6 +276,9 @@ function resultHtml0(o) {
   }
   const err = state.errors[o.key];
   const r = state.rates[o.key];
+  if (o.archived && !o.insurance?.id) {
+    return `<div class="shipped"><span class="tag">Expédiée (lue sur la plateforme)</span> ${ratesPart(o, r, err)}</div>`;
+  }
   if (o.insurance?.id) {
     return `<div class="shipped"><span class="tag ins">Assurée seule (Figural) · valeur ${fmt(o.insurance.value, 'EUR')}${partsTxt(o.insurance)} · frais ${fmt(o.insurance.price, o.insurance.currency)}${o.insurance.tracking ? ` · ${esc(o.insurance.carrier || '')} ${esc(o.insurance.tracking)}` : ''}</span>
       ${o.insurance.platformSync ? (o.insurance.platformSync.ok ? `<span class="tag">Suivi envoyé à ${PLAT[o.platform]}</span>` : `<span class="error" title="${esc(o.insurance.platformSync.error)}">Suivi non envoyé à ${PLAT[o.platform]} : ${esc(o.insurance.platformSync.error)}</span>`) : ''}
@@ -835,6 +844,38 @@ $('#quoteForm').addEventListener('submit', async (ev) => {
     out.innerHTML = `<p class="error">${esc(e.message)}</p>`;
   } finally {
     btn.disabled = false;
+  }
+});
+
+// Charge les commandes déjà expédiées (15 derniers jours) directement depuis les plateformes
+$('#shippedBtn').addEventListener('click', async () => {
+  const btn = $('#shippedBtn');
+  btn.disabled = true;
+  btn.textContent = 'Chargement…';
+  try {
+    const { orders, errors } = await api('/api/shipped?days=15');
+    for (const e of errors) alertMsg(`<strong>${esc(PLAT[e.platform])}</strong> : ${esc(e.message)}`);
+    state.ext = [];
+    let added = 0;
+    for (const o of orders) {
+      const full = {
+        ...o,
+        address: { ...o.address, ...(o.draft?.address || {}) },
+        parcel: cleanHs({ ...defaultParcel(o), ...(o.draft?.parcel || {}) }),
+      };
+      const i = state.orders.findIndex((x) => x.key === o.key);
+      if (i < 0) { state.orders.push(full); state.ext.push(full); added++; }
+      else state.orders[i] = { ...state.orders[i], archived: true };
+    }
+    state.orders.sort((a, b) => String(b.date).localeCompare(String(a.date)));
+    $('#hideShipped').checked = false;
+    render();
+    alertMsg(`${orders.length} commande(s) expédiée(s) lue(s) sur les plateformes (15 derniers jours), ${added} ajoutée(s) à la liste.`, 'ok', 6000);
+  } catch (err) {
+    alertMsg(esc(err.message));
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Charger les expédiées (15 j)';
   }
 });
 

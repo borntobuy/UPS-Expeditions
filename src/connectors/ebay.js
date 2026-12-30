@@ -187,6 +187,21 @@ export async function fetchOne(orderId) {
   return orders[0];
 }
 
+/** Commandes déjà expédiées créées depuis `days` jours */
+export async function fetchShipped(days) {
+  const tok = await accessToken();
+  const since = new Date(Date.now() - days * 864e5).toISOString();
+  const filter = encodeURIComponent(`creationdate:[${since}..],orderfulfillmentstatus:{FULFILLED}`);
+  const r = await fetch(`${API}/sell/fulfillment/v1/order?filter=${filter}&limit=100`, {
+    headers: { Authorization: `Bearer ${tok}`, 'Content-Type': 'application/json' },
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j?.errors?.[0]?.longMessage || j?.errors?.[0]?.message || `HTTP ${r.status}`);
+  const orders = (j.orders || []).filter((o) => o.cancelStatus?.cancelState !== 'CANCELED').map(mapOrder);
+  await addThumbs(orders);
+  return orders;
+}
+
 export async function fetchOrders() {
   const tok = await accessToken();
   const filter = encodeURIComponent('orderfulfillmentstatus:{NOT_STARTED|IN_PROGRESS}');

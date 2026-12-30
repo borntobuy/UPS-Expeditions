@@ -242,6 +242,16 @@ async function addThumbs(orders) {
   }
 }
 
+/** Commandes déjà expédiées créées depuis `days` jours */
+export async function fetchShipped(days) {
+  const id = await shopId();
+  const min = Math.floor((Date.now() - days * 864e5) / 1000);
+  const j = await get(`/application/shops/${id}/receipts?was_paid=true&was_shipped=true&was_canceled=false&min_created=${min}&sort_on=created&sort_order=desc&limit=100`);
+  const orders = (j.results || []).map(mapReceipt);
+  await addThumbs(orders);
+  return orders;
+}
+
 /** Un reçu précis (même déjà expédié), au même format que fetchOrders */
 export async function fetchOne(receiptId) {
   const id = await shopId();

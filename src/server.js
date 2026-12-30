@@ -242,6 +242,50 @@ app.get(
   }),
 );
 
+// Commandes déjà expédiées lues directement sur les plateformes (même celles que l'outil n'a pas traitées)
+app.get(
+  '/api/shipped',
+  wrap(async (req, res) => {
+    const days = Math.min(60, Math.max(1, Number(req.query.days) || 15));
+    const errors = [];
+    let orders = [];
+    if (config.mock) {
+      orders = [];
+    } else {
+      const results = await Promise.all(
+        Object.entries(PLATFORMS).map(async ([name, m]) => {
+          if (!m.fetchShipped || !m.configured() || !m.connected()) return [];
+          try {
+            return await m.fetchShipped(days);
+          } catch (e) {
+            errors.push({ platform: name, message: e.message });
+            return [];
+          }
+        }),
+      );
+      orders = results.flat();
+    }
+    const drafts = load('drafts', {});
+    const shipments = load('shipments', {});
+    const handled = load('handled', {});
+    const insurances = load('insurances', {});
+    orders = orders
+      .map((o) => ({
+        ...o,
+        zone: zoneOf(o.address.country),
+        customs: needsCustoms(o.address.country, o.address.postalCode),
+        vatNote: ups.vatNote(o),
+        draft: drafts[o.key] || null,
+        shipment: shipments[o.key] && !shipments[o.key].voided ? shipments[o.key] : null,
+        handled: handled[o.key] || null,
+        insurance: insurances[o.key] || null,
+        archived: true,
+      }))
+      .sort((a, b) => String(b.date).localeCompare(String(a.date)));
+    res.json({ orders, errors, days });
+  }),
+);
+
 app.put('/api/drafts/:key', (req, res) => {
   update('drafts', {}, (d) => {
     d[req.params.key] = { ...req.body, savedAt: new Date().toISOString() };
