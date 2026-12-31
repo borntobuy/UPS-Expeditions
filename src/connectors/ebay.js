@@ -191,13 +191,21 @@ export async function fetchOne(orderId) {
 export async function fetchShipped(days) {
   const tok = await accessToken();
   const since = new Date(Date.now() - days * 864e5).toISOString();
-  const filter = encodeURIComponent(`creationdate:[${since}..],orderfulfillmentstatus:{FULFILLED}`);
-  const r = await fetch(`${API}/sell/fulfillment/v1/order?filter=${filter}&limit=100`, {
-    headers: { Authorization: `Bearer ${tok}`, 'Content-Type': 'application/json' },
-  });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j?.errors?.[0]?.longMessage || j?.errors?.[0]?.message || `HTTP ${r.status}`);
-  const orders = (j.orders || []).filter((o) => o.cancelStatus?.cancelState !== 'CANCELED').map(mapOrder);
+  // eBay n'accepte pas FULFILLED seul : seules des combinaisons sont permises ({FULFILLED|IN_PROGRESS}) ; on garde ensuite les FULFILLED
+  const filter = encodeURIComponent(`creationdate:[${since}..],orderfulfillmentstatus:{FULFILLED|IN_PROGRESS}`);
+  const raw = [];
+  for (let offset = 0; offset < 600; offset += 100) {
+    const r = await fetch(`${API}/sell/fulfillment/v1/order?filter=${filter}&limit=100&offset=${offset}`, {
+      headers: { Authorization: `Bearer ${tok}`, 'Content-Type': 'application/json' },
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j?.errors?.[0]?.longMessage || j?.errors?.[0]?.message || `HTTP ${r.status}`);
+    raw.push(...(j.orders || []));
+    if (!j.next) break;
+  }
+  const orders = raw
+    .filter((o) => o.orderFulfillmentStatus === 'FULFILLED' && o.cancelStatus?.cancelState !== 'CANCELED')
+    .map(mapOrder);
   await addThumbs(orders);
   return orders;
 }
