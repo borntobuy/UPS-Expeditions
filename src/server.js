@@ -349,6 +349,15 @@ function checkOrder(o) {
 // ---------- Tarifs ----------
 
 // Frais d'assurance Figural (estimation, sans rien créer) — n'empêche jamais d'afficher les tarifs UPS
+// Valeur assurée calculée automatiquement (euros), sans la valeur saisie à la main : affichée dans la case « Valeur assurée »
+async function autoInsured(o) {
+  try {
+    return await figural.insuredEur({ ...o, parcel: { ...o.parcel, insuredValue: '' } });
+  } catch {
+    return null;
+  }
+}
+
 async function insuranceFor(o) {
   if (!figural.wanted(o.parcel)) return null;
   if (!figural.configured()) return { error: 'Figural non configuré (FIGURAL_API_ID / FIGURAL_API_SECRET)' };
@@ -407,7 +416,7 @@ app.post(
         rates.sort((a, b) => a.total - b.total);
         const pick = pickService(rates, o.address.country);
         if (!pick) return { key: o.key, error: 'Aucun tarif UPS renvoyé', rates };
-        return { key: o.key, rates, ...pick, insurance: await insuranceFor(o) };
+        return { key: o.key, rates, ...pick, insurance: await insuranceFor(o), insuredAuto: await autoInsured(o) };
       } catch (e) {
         return { key: o.key, error: e.message };
       }
@@ -711,6 +720,7 @@ async function trustedBase(key, o) {
   o.shippingPaid = snap.shippingPaid;
   o.currency = snap.currency;
   o.insureBase = { amount, currency: snap.currency };
+  if (o.parcel) o.parcel.insuredValue = ''; // commande déjà expédiée : toujours recalculée côté serveur
   return o;
 }
 

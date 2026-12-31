@@ -27,6 +27,8 @@ async function toEur(amount, currency) {
 
 /** Valeur assurée en euros = prix des marchandises + port payé par l'acheteur (indépendante de la valeur douane) */
 export async function insuredEur(o) {
+  const forced = Number(String(o.parcel?.insuredValue ?? '').replace(',', '.')); // valeur saisie à la main (en euros) : prioritaire sur le calcul
+  if (forced > 0) return Math.round(forced * 100) / 100;
   const b = o.insureBase;
   const eur = b && b.amount > 0 ? await toEur(Number(b.amount), b.currency) : await toEur(Number(o.parcel.value), o.parcel.currency);
   return Math.round(eur * 100) / 100;
@@ -80,7 +82,8 @@ export async function insureParcel(o, tracking, carrier = 'UPS') {
     send_email: false, // pas d'e-mail automatique envoyé à l'acheteur
   });
   const at = d.attributes || {};
-  const parts = { goods: o.goodsValue != null ? Number(o.goodsValue) : null, shipping: Number(o.shippingPaid) || 0, currency: String(o.insureBase?.currency || o.currency || 'EUR').toUpperCase() };
+  const forced = Number(String(o.parcel?.insuredValue ?? '').replace(',', '.')) > 0;
+  const parts = forced ? null : { goods: o.goodsValue != null ? Number(o.goodsValue) : null, shipping: Number(o.shippingPaid) || 0, currency: String(o.insureBase?.currency || o.currency || 'EUR').toUpperCase() };
   return { id: d.id, value, parts, price: (at.price ?? 0) / 100, currency: String(at.currency || 'EUR').toUpperCase() };
 }
 

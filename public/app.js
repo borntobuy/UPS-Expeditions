@@ -257,6 +257,7 @@ function cardHtml(o) {
         ${['EUR', 'USD', 'GBP', 'CAD', 'CHF', 'AUD'].map((c) => `<option ${p.currency === c ? 'selected' : ''}>${c}</option>`).join('')}
       </select></label>
       <label class="f"><span>Assurer</span><input type="checkbox" data-k="${esc(o.key)}" data-p="insure" ${p.insure === true || p.insure === 'true' ? 'checked' : ''} title="Assure le colis à la valeur déclarée via Figural (frais séparés, déclarés après création de l'étiquette)"></label>
+      ${field(o.key, 'insuredValue', 'Valeur assurée (€)', p.insuredValue || '', 'inputmode="decimal" placeholder="auto" title="Vide = calcul automatique (marchandises + port, converti en euros, réparti entre les colis). Saisissez un montant en euros pour le remplacer."')}
       ${o.customs ? field(o.key, 'hsCode', 'Code SH (6 chiffres min.)', p.hsCode, 'inputmode="numeric" placeholder="ex. 970690" title="6 à 15 chiffres, points acceptés (9706.90)"') : ''}
       <button class="btn small plus" data-add-sub="${esc(o.key)}" title="Ajouter un colis à cette commande (expédition UPS et assurance séparées)">+ colis</button>
     </div>`}
@@ -279,6 +280,7 @@ function subHtml(s) {
       ${field(s.key, 'contents', s.customs ? 'Contenu (en anglais pour la douane)' : 'Contenu', p.contents, 'maxlength="100"', 'wide')}
       ${field(s.key, 'value', 'Valeur déclarée', p.value, 'inputmode="decimal"')}
       <label class="f"><span>Assurer</span><input type="checkbox" data-k="${esc(s.key)}" data-p="insure" ${p.insure === true || p.insure === 'true' ? 'checked' : ''} title="Assure ce colis via Figural : part de la valeur (marchandises + port) proportionnelle à sa valeur déclarée"></label>
+      ${field(s.key, 'insuredValue', 'Valeur assurée (€)', p.insuredValue || '', 'inputmode="decimal" placeholder="auto" title="Vide = calcul automatique (marchandises + port, converti en euros, réparti entre les colis). Saisissez un montant en euros pour le remplacer."')}
     </div>`}
     <div class="result" data-result="${esc(s.key)}">${resultHtml(s)}</div>
   </div>`;
@@ -385,6 +387,9 @@ function render() {
 function renderResult(key) {
   const el = document.querySelector(`[data-result="${CSS.escape(key)}"]`);
   if (el) el.innerHTML = resultHtml(byKey(key));
+  const iv = state.rates[key]?.insuredAuto;
+  const inp = document.querySelector(`input[data-k="${CSS.escape(key)}"][data-p="insuredValue"]`);
+  if (inp) inp.placeholder = iv > 0 && !(Number(inp.value) > 0) ? fmt2(iv).replace(',', '.') : 'auto';
 }
 
 function selectedPending() {
@@ -459,7 +464,7 @@ function touched(key0) {
   updateBar();
 }
 
-const NUM = new Set(['length', 'width', 'height', 'weight', 'value']);
+const NUM = new Set(['length', 'width', 'height', 'weight', 'value', 'insuredValue']);
 
 $('#orders').addEventListener('input', (e) => {
   const t = e.target;
@@ -470,6 +475,11 @@ $('#orders').addEventListener('input', (e) => {
     let v = t.type === 'checkbox' ? t.checked : t.value;
     if (NUM.has(t.dataset.p)) v = v.replace(',', '.');
     o.parcel[t.dataset.p] = v;
+    if (t.dataset.p === 'insuredValue' && Number(v) > 0 && !(o.parcel.insure === true || o.parcel.insure === 'true')) {
+      o.parcel.insure = true;
+      const cb = t.closest('.card, .sub')?.querySelector(`input[data-k="${CSS.escape(o.key)}"][data-p="insure"]`);
+      if (cb) cb.checked = true;
+    }
     if (['length', 'width', 'height', 'weight'].includes(t.dataset.p)) {
       o.parcel.preset = '';
       const sel = !o.parent && t.closest('.card').querySelector('[data-preset]');
