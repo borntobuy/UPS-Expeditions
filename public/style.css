@@ -212,3 +212,7 @@ dialog h2 { margin: 0 0 10px; font-size: 17px; }
 .modal label { display: grid; gap: 4px; font-size: .85rem; }
 .modal input { padding: 6px 8px; font: inherit; }
 .modal .row { display: flex; gap: 8px; justify-content: flex-end; }
+
+.sub{margin:8px 0 0 18px;padding:8px 10px;border-left:3px solid #d0d7de;background:rgba(127,127,127,.06);border-radius:0 6px 6px 0}
+.sub-title{display:flex;gap:8px;align-items:baseline;margin-bottom:4px}
+.btn.plus{align-self:end;font-weight:600}

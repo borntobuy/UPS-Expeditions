@@ -133,6 +133,28 @@ function defaultParcel(o) {
   };
 }
 
+// Colis supplémentaire d'une commande : une « commande virtuelle » (clé K~N) qui partage adresse, articles et montants du parent
+function makeSub(main, n, parcel) {
+  return {
+    ...main,
+    key: `${main.key}~${n}`, ref: `${main.ref}-${n}`, n, parent: main.key,
+    address: main.address, // même objet : une correction d'adresse vaut pour tous les colis
+    parcel: parcel || { preset: '', length: '', width: '', height: '', weight: '', contents: '', value: '', currency: main.parcel.currency, hsCode: main.parcel.hsCode, insure: main.parcel.insure },
+    shipment: null, insurance: null, handled: null, draft: null, subs: {}, manual: false,
+  };
+}
+const subsOf = (key) => state.orders.filter((o) => o.parent === key);
+
+function addSub(key) {
+  const main = byKey(key);
+  if (!main || isDone(main) && !main.archived && false) return;
+  const n = Math.max(1, ...subsOf(key).map((s) => s.n)) + 1;
+  state.orders.splice(state.orders.indexOf(subsOf(key).pop() || main) + 1, 0, makeSub(main, n));
+  state.sel.add(key);
+  saveDraft(key);
+  render();
+}
+
 async function loadOrders() {
   $('#refreshBtn').disabled = true;
   $('#orders').innerHTML = '<p class="muted pad">Récupération des commandes…</p>';
@@ -140,13 +162,25 @@ async function loadOrders() {
     const { orders, errors } = await api('/api/orders');
     for (const e of errors) alertMsg(`<strong>${esc(PLAT[e.platform])}</strong> : ${esc(e.message)}`);
     const prev = new Map(state.orders.map((o) => [o.key, o]));
-    state.orders = orders.map((o) => {
+    state.orders = orders.flatMap((o) => {
       const old = prev.get(o.key);
-      return {
+      const main = {
         ...o,
         address: old?.address || { ...o.address, ...(o.draft?.address || {}) },
         parcel: old?.parcel || cleanHs({ ...defaultParcel(o), ...(o.draft?.parcel || {}) }),
       };
+      // colis supplémentaires : brouillon + expéditions déjà créées (une expédition UPS par colis)
+      const nums = new Set([...(o.draft?.subs || []).map((x) => x.n), ...Object.keys(o.subs || {}).map((k) => Number(k.split('~')[1]))]);
+      const subs = [...nums].filter((n) => n >= 2).sort((a, b) => a - b).map((n) => {
+        const key = `${o.key}~${n}`;
+        const d = (o.draft?.subs || []).find((x) => x.n === n);
+        const rec = o.subs?.[key];
+        const sub = makeSub(main, n, prev.get(key)?.parcel || d?.parcel || rec?.shipment?.parcel);
+        sub.shipment = rec?.shipment || null;
+        sub.insurance = rec?.insurance || null;
+        return sub;
+      });
+      return [main, ...subs];
     });
     // expédiées chargées depuis les plateformes : conservées après une actualisation
     for (const x of state.ext || []) {
@@ -166,7 +200,7 @@ async function loadOrders() {
 
 const byKey = (k) => state.orders.find((o) => o.key === k);
 const isDone = (o) => Boolean(o.shipment || o.handled || o.archived);
-const visible = () => state.orders.filter((o) => !($('#hideShipped').checked && isDone(o) && !state.sessionShipped.includes(o.key)));
+const visible = () => state.orders.filter((o) => !o.parent).filter((o) => !($('#hideShipped').checked && isDone(o) && !state.sessionShipped.includes(o.key)));
 
 // poids volumétrique UPS : L×l×H / 5000, sur les dimensions arrondies au cm supérieur (comme envoyées à UPS)
 const volKg = (l, w, h) => {
@@ -224,13 +258,35 @@ function cardHtml(o) {
       </select></label>
       <label class="f"><span>Assurer</span><input type="checkbox" data-k="${esc(o.key)}" data-p="insure" ${p.insure === true || p.insure === 'true' ? 'checked' : ''} title="Assure le colis à la valeur déclarée via Figural (frais séparés, déclarés après création de l'étiquette)"></label>
       ${o.customs ? field(o.key, 'hsCode', 'Code SH (6 chiffres min.)', p.hsCode, 'inputmode="numeric" placeholder="ex. 970690" title="6 à 15 chiffres, points acceptés (9706.90)"') : ''}
+      <button class="btn small plus" data-add-sub="${esc(o.key)}" title="Ajouter un colis à cette commande (expédition UPS et assurance séparées)">+ colis</button>
     </div>`}
     <div class="result" data-result="${esc(o.key)}">${resultHtml(o)}</div>
+    ${subsOf(o.key).map(subHtml).join('')}
   </article>`;
+}
+
+function subHtml(s) {
+  const p = s.parcel;
+  const done = isDone(s);
+  return `<div class="sub" data-sub="${esc(s.key)}">
+    <div class="sub-title"><strong>Colis ${s.n}</strong> <span class="muted">${esc(s.ref)}</span>
+      ${done || s.insurance ? '' : `<button class="linkbtn" data-del-sub="${esc(s.key)}" title="Retirer ce colis">retirer</button>`}</div>
+    ${done ? '' : `<div class="grid">
+      ${field(s.key, 'length', 'L (cm)', p.length, 'inputmode="decimal"')}
+      ${field(s.key, 'width', 'l (cm)', p.width, 'inputmode="decimal"')}
+      ${field(s.key, 'height', 'H (cm)', p.height, 'inputmode="decimal"')}
+      ${field(s.key, 'weight', 'Poids (kg)', p.weight, 'inputmode="decimal"')}
+      ${field(s.key, 'contents', s.customs ? 'Contenu (en anglais pour la douane)' : 'Contenu', p.contents, 'maxlength="100"', 'wide')}
+      ${field(s.key, 'value', 'Valeur déclarée', p.value, 'inputmode="decimal"')}
+      <label class="f"><span>Assurer</span><input type="checkbox" data-k="${esc(s.key)}" data-p="insure" ${p.insure === true || p.insure === 'true' ? 'checked' : ''} title="Assure ce colis via Figural : part de la valeur (marchandises + port) proportionnelle à sa valeur déclarée"></label>
+    </div>`}
+    <div class="result" data-result="${esc(s.key)}">${resultHtml(s)}</div>
+  </div>`;
 }
 
 function syncHtml(o) {
   if (!['ebay', 'etsy', 'shopify'].includes(o.platform)) return '';
+  if (o.parent) return `<span class="muted" title="La plateforme n'accepte qu'un suivi par commande : celui du colis principal est envoyé">Suivi non envoyé à ${esc(PLAT[o.platform])} (colis supplémentaire)</span>`;
   const P = PLAT[o.platform];
   const ps = o.shipment?.platformSync;
   if (ps?.ok) return `<span class="tag">Suivi envoyé à ${P}</span>`;
@@ -320,8 +376,9 @@ function render() {
   $('#orders').innerHTML = list.length
     ? list.map(cardHtml).join('')
     : `<p class="muted pad">${state.orders.length ? 'Toutes les commandes affichées sont expédiées.' : 'Aucune commande à expédier.'}</p>`;
-  const pending = state.orders.filter((o) => !isDone(o)).length;
-  $('#count').textContent = `${pending} à expédier · ${state.orders.length - pending} déjà expédiée(s)`;
+  const mains = state.orders.filter((o) => !o.parent);
+  const pending = mains.filter((o) => !isDone(o)).length;
+  $('#count').textContent = `${pending} à expédier · ${mains.length - pending} déjà expédiée(s)`;
   updateBar();
 }
 
@@ -331,7 +388,7 @@ function renderResult(key) {
 }
 
 function selectedPending() {
-  return state.orders.filter((o) => state.sel.has(o.key) && !isDone(o));
+  return state.orders.filter((o) => (state.sel.has(o.key) || (o.parent && state.sel.has(o.parent))) && !isDone(o));
 }
 
 function updateBar() {
@@ -355,11 +412,12 @@ function updateBar() {
   const printable = printKeys();
   $('#printBtn').disabled = printable.length === 0;
   $('#printBtn').textContent = printable.length ? `Imprimer (${printable.length})` : 'Imprimer';
-  $('#selectAll').checked = state.orders.some((o) => !isDone(o)) && state.orders.filter((o) => !isDone(o)).every((o) => state.sel.has(o.key));
+  const mainsP = state.orders.filter((o) => !o.parent && !isDone(o));
+  $('#selectAll').checked = mainsP.length > 0 && mainsP.every((o) => state.sel.has(o.key));
 }
 
 function printKeys() {
-  const selShipped = state.orders.filter((o) => state.sel.has(o.key) && o.shipment).map((o) => o.key);
+  const selShipped = state.orders.filter((o) => (state.sel.has(o.key) || (o.parent && state.sel.has(o.parent))) && o.shipment).map((o) => o.key);
   return selShipped.length ? selShipped : state.sessionShipped.filter((k) => byKey(k)?.shipment);
 }
 
@@ -370,11 +428,17 @@ function saveDraft(key) {
   clearTimeout(draftTimers[key]);
   draftTimers[key] = setTimeout(() => {
     const o = byKey(key);
-    if (o) api(`/api/drafts/${encodeURIComponent(key)}`, { method: 'PUT', body: { parcel: o.parcel, address: o.address } }).catch(() => {});
+    if (o) api(`/api/drafts/${encodeURIComponent(key)}`, { method: 'PUT', body: { parcel: o.parcel, address: o.address, subs: subsOf(key).map((s) => ({ n: s.n, parcel: s.parcel })) } }).catch(() => {});
   }, 600);
 }
 
-function touched(key) {
+function touched(key0) {
+  const key = byKey(key0)?.parent || key0; // un colis supplémentaire se sauvegarde et se sélectionne avec sa commande
+  if (key0 !== key && state.rates[key0]) {
+    delete state.rates[key0];
+    renderResult(key0);
+  }
+  delete state.errors[key0];
   if (!state.sel.has(key)) {
     state.sel.add(key);
     const card = document.querySelector(`[data-card="${CSS.escape(key)}"]`);
@@ -382,9 +446,13 @@ function touched(key) {
     const cb = card?.querySelector('input.sel');
     if (cb) cb.checked = true;
   }
-  if (state.rates[key]) {
-    delete state.rates[key]; // les données ont changé : le tarif n'est plus valable
-    renderResult(key);
+  if (key0 === key) {
+    for (const k of [key, ...subsOf(key).map((x) => x.key)]) {
+      if (state.rates[k]) {
+        delete state.rates[k]; // les données ont changé : le tarif n'est plus valable
+        renderResult(k);
+      }
+    }
   }
   delete state.errors[key];
   saveDraft(key);
@@ -404,7 +472,7 @@ $('#orders').addEventListener('input', (e) => {
     o.parcel[t.dataset.p] = v;
     if (['length', 'width', 'height', 'weight'].includes(t.dataset.p)) {
       o.parcel.preset = '';
-      const sel = t.closest('.card').querySelector('[data-preset]');
+      const sel = !o.parent && t.closest('.card').querySelector('[data-preset]');
       if (sel) sel.value = '';
     }
     t.classList.remove('bad');
@@ -547,7 +615,7 @@ $('#orders').addEventListener('click', async (e) => {
 });
 
 $('#selectAll').addEventListener('change', (e) => {
-  for (const o of state.orders) if (!isDone(o)) e.target.checked ? state.sel.add(o.key) : state.sel.delete(o.key);
+  for (const o of state.orders) if (!o.parent && !isDone(o)) e.target.checked ? state.sel.add(o.key) : state.sel.delete(o.key);
   render();
 });
 $('#hideShipped').addEventListener('change', render);
@@ -566,7 +634,7 @@ $('#refreshBtn').addEventListener('click', loadOrders);
 // ---------------- Tarifs ----------------
 
 function markMissing(o) {
-  const card = document.querySelector(`[data-card="${CSS.escape(o.key)}"]`);
+  const card = document.querySelector(o.parent ? `[data-sub="${CSS.escape(o.key)}"]` : `[data-card="${CSS.escape(o.key)}"]`);
   let bad = false;
   for (const k of ['length', 'width', 'height', 'weight', 'value']) {
     const inp = card?.querySelector(`[data-p="${k}"]`);
@@ -583,7 +651,16 @@ function markMissing(o) {
   return bad || !okC || !okH;
 }
 
-const payload = (o) => ({ key: o.key, platform: o.platform, ref: o.ref, address: o.address, parcel: o.parcel, vat: o.vat, currency: o.currency, image: o.items?.find((i) => i.image)?.image || '', goodsValue: o.goodsValue, shippingPaid: o.shippingPaid, items: (o.items || []).map((i) => ({ title: i.title, qty: i.qty, image: i.image || '' })), date: o.date, buyer: o.buyer, archived: Boolean(o.archived), insureBase: { amount: (Number(o.goodsValue) || 0) + (Number(o.shippingPaid) || 0), currency: o.currency } });
+// Assurance d'une commande à plusieurs colis : (marchandises + port) réparti selon la valeur déclarée de chaque colis
+function insureShare(o) {
+  const root = o.parent ? byKey(o.parent) : o;
+  const group = [root, ...subsOf(root.key)];
+  const vals = group.map((x) => Number(String(x.parcel.value).replace(',', '.')) || 0);
+  const total = vals.reduce((a, b) => a + b, 0);
+  const mine = Number(String(o.parcel.value).replace(',', '.')) || 0;
+  return group.length > 1 && total > 0 ? mine / total : 1;
+}
+const payload = (o) => ({ key: o.key, platform: o.platform, ref: o.ref, address: o.address, parcel: o.parcel, vat: o.vat, currency: o.currency, image: o.items?.find((i) => i.image)?.image || '', goodsValue: o.goodsValue, shippingPaid: o.shippingPaid, items: (o.items || []).map((i) => ({ title: i.title, qty: i.qty, image: i.image || '' })), date: o.date, buyer: o.buyer, archived: Boolean(o.archived), insureShare: insureShare(o), insureBase: { amount: ((Number(o.goodsValue) || 0) + (Number(o.shippingPaid) || 0)) * insureShare(o), currency: o.currency } });
 
 $('#ratesBtn').addEventListener('click', async () => {
   const sel = selectedPending();
@@ -979,6 +1056,20 @@ $('#doneBtn').addEventListener('click', async () => {
     await loadOrders();
   } catch (e) {
     alertMsg(esc(e.message));
+  }
+});
+
+$('#orders').addEventListener('click', (ev) => {
+  const add = ev.target.closest('[data-add-sub]');
+  if (add) return addSub(add.dataset.addSub);
+  const del = ev.target.closest('[data-del-sub]');
+  if (del) {
+    const s = byKey(del.dataset.delSub);
+    if (!s || isDone(s)) return;
+    state.orders.splice(state.orders.indexOf(s), 1);
+    delete state.rates[s.key];
+    saveDraft(s.parent);
+    render();
   }
 });
 

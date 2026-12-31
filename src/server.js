@@ -123,6 +123,17 @@ app.put('/api/presets', (req, res) => {
 
 // ---------- Commandes ----------
 
+// Colis supplémentaires d'une commande : clés « <commande>~2 », « ~3 »… (une expédition UPS et une assurance chacun)
+function subsOf(key, shipments) {
+  const ins = load('insurances', {});
+  const out = {};
+  for (const [k, rec] of Object.entries(shipments)) {
+    if (k.startsWith(`${key}~`) && !rec.voided) out[k] = { shipment: rec, insurance: ins[k] || null };
+  }
+  for (const [k, v] of Object.entries(ins)) if (k.startsWith(`${key}~`) && !out[k]) out[k] = { shipment: null, insurance: v };
+  return out;
+}
+
 app.get(
   '/api/orders',
   wrap(async (req, res) => {
@@ -159,7 +170,7 @@ app.get(
     // commandes expédiées avec l'outil mais que la plateforme ne renvoie plus (plus « à expédier ») :
     // reconstituées depuis l'enregistrement ; pour les anciens envois, relues une fois sur la plateforme (par numéro de commande)
     const have = new Set(orders.map((o) => o.key));
-    const orphans = Object.values(shipments).filter((s) => !s.voided && !have.has(s.key));
+    const orphans = Object.values(shipments).filter((s) => !s.voided && !have.has(s.key) && !s.key.includes('~'));
     let budget = 4; // limite d'appels aux plateformes par chargement
     for (const s of orphans) {
       if (!s.snapshot && budget > 0 && PLATFORMS[s.platform]?.fetchOne && PLATFORMS[s.platform].configured() && PLATFORMS[s.platform].connected()
@@ -198,7 +209,7 @@ app.get(
     const snaps = load('snapshots', {});
     const known = new Set(orders.map((o) => o.key));
     const extraKeys = [...Object.keys(load('handled', {})), ...Object.keys(load('insurances', {}))]
-      .filter((k) => !k.startsWith('free:') && !known.has(k));
+      .filter((k) => !k.startsWith('free:') && !k.includes('~') && !known.has(k));
     for (const key of [...new Set(extraKeys)]) {
       const [platform, ref] = [key.split(':')[0], key.slice(key.indexOf(':') + 1)];
       const m = PLATFORMS[platform];
@@ -236,6 +247,7 @@ app.get(
         shipment: shipments[o.key] && !shipments[o.key].voided ? shipments[o.key] : null,
         handled: load('handled', {})[o.key] || null,
         insurance: load('insurances', {})[o.key] || null,
+        subs: subsOf(o.key, shipments),
       }))
       .sort((a, b) => String(b.date).localeCompare(String(a.date)));
     res.json({ orders, errors });
@@ -279,6 +291,7 @@ app.get(
         shipment: shipments[o.key] && !shipments[o.key].voided ? shipments[o.key] : null,
         handled: handled[o.key] || null,
         insurance: insurances[o.key] || null,
+        subs: subsOf(o.key, shipments),
         archived: true,
       }))
       .sort((a, b) => String(b.date).localeCompare(String(a.date)));
@@ -550,7 +563,7 @@ function writeFile(dir, name, base64) {
 /** Envoie le numéro de suivi à la plateforme (eBay, Etsy, Shopify) et mémorise le résultat */
 async function syncTracking(key) {
   const rec = load('shipments', {})[key];
-  if (!rec || rec.voided || !['ebay', 'etsy', 'shopify'].includes(rec.platform)) return rec?.platformSync || null;
+  if (!rec || rec.voided || key.includes('~') || !['ebay', 'etsy', 'shopify'].includes(rec.platform)) return rec?.platformSync || null;
   let result;
   try {
     if (rec.mock || config.mock) result = { ok: true, at: new Date().toISOString(), demo: true };
@@ -625,6 +638,7 @@ app.post(
           labels: labelFiles,
           invoiceUrl,
           declared: { value: Number(o.parcel?.value) || null, currency: o.parcel?.currency || null },
+          share: o.insureShare > 0 && o.insureShare <= 1 ? Number(o.insureShare) : 1,
           address: o.address,
           contents: String(o.parcel?.contents || '').slice(0, 100),
           image: String(o.image || '').slice(0, 500),
@@ -691,7 +705,7 @@ async function trustedBase(key, o) {
       if (all[key]) all[key].snapshot = snap;
     });
   }
-  const amount = (Number(snap.goodsValue) || 0) + (Number(snap.shippingPaid) || 0);
+  const amount = ((Number(snap.goodsValue) || 0) + (Number(snap.shippingPaid) || 0)) * (Number(rec?.share) > 0 ? Number(rec.share) : 1);
   if (!(amount > 0)) throw new Error('Valeur de la commande nulle : rien assuré');
   o.goodsValue = snap.goodsValue;
   o.shippingPaid = snap.shippingPaid;
