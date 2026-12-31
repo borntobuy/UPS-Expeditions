@@ -743,6 +743,21 @@ app.post(
   }),
 );
 
+// Annule seulement l'assurance Figural d'un colis expédié (l'étiquette UPS est conservée)
+app.delete(
+  '/api/insure/:key',
+  wrap(async (req, res) => {
+    const rec = load('shipments', {})[req.params.key];
+    if (!rec || rec.voided) throw new Error('Aucun bordereau actif pour cette commande');
+    if (!rec.insurance?.id) throw new Error("Pas d'assurance à annuler");
+    if (!config.mock && !String(rec.insurance.id).startsWith('demo-')) await figural.cancelParcel(rec.insurance.id);
+    update('shipments', {}, (s) => {
+      delete s[req.params.key].insurance;
+    });
+    res.json({ ok: true });
+  }),
+);
+
 // Assurer seul (sans étiquette UPS) : colis expédié autrement ; transporteur et suivi facultatifs
 app.post(
   '/api/insure-only/:key',

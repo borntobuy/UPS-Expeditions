@@ -257,7 +257,7 @@ function cardHtml(o) {
         ${['EUR', 'USD', 'GBP', 'CAD', 'CHF', 'AUD'].map((c) => `<option ${p.currency === c ? 'selected' : ''}>${c}</option>`).join('')}
       </select></label>
       <label class="f"><span>Assurer</span><input type="checkbox" data-k="${esc(o.key)}" data-p="insure" ${p.insure === true || p.insure === 'true' ? 'checked' : ''} title="Assure le colis à la valeur déclarée via Figural (frais séparés, déclarés après création de l'étiquette)"></label>
-      ${field(o.key, 'insuredValue', 'Valeur assurée (€)', p.insuredValue || '', 'inputmode="decimal" placeholder="auto" title="Vide = calcul automatique (marchandises + port, converti en euros, réparti entre les colis). Saisissez un montant en euros pour le remplacer."')}
+      ${field(o.key, 'insuredValue', 'Valeur assurée (€)', p.insuredValue || '', 'inputmode="decimal" placeholder="auto" title="Vide = calcul automatique (marchandises + port de la commande, converti en euros), indépendant de la valeur douane. Saisissez un montant en euros pour le remplacer."')}
       ${o.customs ? field(o.key, 'hsCode', 'Code SH (6 chiffres min.)', p.hsCode, 'inputmode="numeric" placeholder="ex. 970690" title="6 à 15 chiffres, points acceptés (9706.90)"') : ''}
       <button class="btn small plus" data-add-sub="${esc(o.key)}" title="Ajouter un colis à cette commande (expédition UPS et assurance séparées)">+ colis</button>
     </div>`}
@@ -279,8 +279,8 @@ function subHtml(s) {
       ${field(s.key, 'weight', 'Poids (kg)', p.weight, 'inputmode="decimal"')}
       ${field(s.key, 'contents', s.customs ? 'Contenu (en anglais pour la douane)' : 'Contenu', p.contents, 'maxlength="100"', 'wide')}
       ${field(s.key, 'value', 'Valeur déclarée', p.value, 'inputmode="decimal"')}
-      <label class="f"><span>Assurer</span><input type="checkbox" data-k="${esc(s.key)}" data-p="insure" ${p.insure === true || p.insure === 'true' ? 'checked' : ''} title="Assure ce colis via Figural : part de la valeur (marchandises + port) proportionnelle à sa valeur déclarée"></label>
-      ${field(s.key, 'insuredValue', 'Valeur assurée (€)', p.insuredValue || '', 'inputmode="decimal" placeholder="auto" title="Vide = calcul automatique (marchandises + port, converti en euros, réparti entre les colis). Saisissez un montant en euros pour le remplacer."')}
+      <label class="f"><span>Assurer</span><input type="checkbox" data-k="${esc(s.key)}" data-p="insure" ${p.insure === true || p.insure === 'true' ? 'checked' : ''} title="Assure ce colis via Figural (marchandises + port, ou la valeur assurée saisie)"></label>
+      ${field(s.key, 'insuredValue', 'Valeur assurée (€)', p.insuredValue || '', 'inputmode="decimal" placeholder="auto" title="Vide = calcul automatique (marchandises + port de la commande, converti en euros), indépendant de la valeur douane. Saisissez un montant en euros pour le remplacer."')}
     </div>`}
     <div class="result" data-result="${esc(s.key)}">${resultHtml(s)}</div>
   </div>`;
@@ -328,7 +328,7 @@ function resultHtml0(o) {
       ${s.labels.map((l) => `<a href="${esc(l.url)}" target="_blank">Étiquette</a>`).join(' ')}
       ${s.invoiceUrl ? `<a href="${esc(s.invoiceUrl)}" target="_blank">Facture commerciale</a>` : ''}
       ${syncHtml(o)}
-      ${s.insurance?.id ? '' : `<button class="btn small" data-insure="${esc(o.key)}" title="Assure le colis chez Figural (marchandises + port, en EUR)">Assurer</button>`}
+      ${s.insurance?.id ? `<button class="btn small" data-ship-insure-cancel="${esc(o.key)}" title="Annule seulement l'assurance Figural (possible dans les 12 h) ; l'étiquette UPS est conservée">Annuler l'assurance</button>` : `<button class="btn small" data-insure="${esc(o.key)}" title="Assure le colis chez Figural (marchandises + port, en EUR)">Assurer</button>`}
       <button class="btn small danger" data-void="${esc(o.key)}">Annuler l'étiquette</button>
     </div>`;
   }
@@ -661,16 +661,7 @@ function markMissing(o) {
   return bad || !okC || !okH;
 }
 
-// Assurance d'une commande à plusieurs colis : (marchandises + port) réparti selon la valeur déclarée de chaque colis
-function insureShare(o) {
-  const root = o.parent ? byKey(o.parent) : o;
-  const group = [root, ...subsOf(root.key)];
-  const vals = group.map((x) => Number(String(x.parcel.value).replace(',', '.')) || 0);
-  const total = vals.reduce((a, b) => a + b, 0);
-  const mine = Number(String(o.parcel.value).replace(',', '.')) || 0;
-  return group.length > 1 && total > 0 ? mine / total : 1;
-}
-const payload = (o) => ({ key: o.key, platform: o.platform, ref: o.ref, address: o.address, parcel: o.parcel, vat: o.vat, currency: o.currency, image: o.items?.find((i) => i.image)?.image || '', goodsValue: o.goodsValue, shippingPaid: o.shippingPaid, items: (o.items || []).map((i) => ({ title: i.title, qty: i.qty, image: i.image || '' })), date: o.date, buyer: o.buyer, archived: Boolean(o.archived), insureShare: insureShare(o), insureBase: { amount: ((Number(o.goodsValue) || 0) + (Number(o.shippingPaid) || 0)) * insureShare(o), currency: o.currency } });
+const payload = (o) => ({ key: o.key, platform: o.platform, ref: o.ref, address: o.address, parcel: o.parcel, vat: o.vat, currency: o.currency, image: o.items?.find((i) => i.image)?.image || '', goodsValue: o.goodsValue, shippingPaid: o.shippingPaid, items: (o.items || []).map((i) => ({ title: i.title, qty: i.qty, image: i.image || '' })), date: o.date, buyer: o.buyer, archived: Boolean(o.archived), insureBase: { amount: (Number(o.goodsValue) || 0) + (Number(o.shippingPaid) || 0), currency: o.currency } });
 
 $('#ratesBtn').addEventListener('click', async () => {
   const sel = selectedPending();
@@ -768,7 +759,7 @@ function previewHtml(o, pv, rate) {
         ${row('Expéditeur', `${esc(pv.shipper.name)} — ${pv.shipper.business ? 'entreprise' : 'particulier'}`)}
         ${row('Référence 1 (n° de commande)', `<code>${esc(pv.reference)}</code>`)}
         ${pv.references?.[1] ? row('Référence 2 (imprimée sur l\'étiquette)', `<code>${esc(pv.references[1])}</code>`, 'vatrow') : ''}
-        ${row('Assurance Figural', pv.insurance ? `${esc(pv.insurance)} (déclarée après création de l'étiquette)` : 'aucune')}
+        ${row('Assurance Figural', pv.insurance ? (() => { const i = state.rates[pv.key]?.insurance; return i?.value ? `<strong>valeur assurée ${fmt(i.value, 'EUR')}</strong>${i.price != null ? ` · frais ${fmt(i.price, i.currency)}` : ''} (déclarée après création de l'étiquette)` : `${esc(pv.insurance)} (déclarée après création de l'étiquette)`; })() : 'aucune')}
         ${row('Colis', esc(`${pv.package.dims} · ${pv.package.weight}`))}
         ${row('Description colis', esc(pv.package.description))}
       </table>
@@ -1069,7 +1060,20 @@ $('#doneBtn').addEventListener('click', async () => {
   }
 });
 
-$('#orders').addEventListener('click', (ev) => {
+$('#orders').addEventListener('click', async (ev) => {
+  const ic = ev.target.closest('[data-ship-insure-cancel]');
+  if (ic) {
+    if (!confirm("Annuler l'assurance Figural de ce colis ? L'étiquette UPS est conservée.")) return;
+    try {
+      await api(`/api/insure/${encodeURIComponent(ic.dataset.shipInsureCancel)}`, { method: 'DELETE' });
+      const o = byKey(ic.dataset.shipInsureCancel);
+      if (o?.shipment) delete o.shipment.insurance;
+      renderResult(o.key);
+    } catch (e) {
+      alertMsg(esc(e.message));
+    }
+    return;
+  }
   const add = ev.target.closest('[data-add-sub]');
   if (add) return addSub(add.dataset.addSub);
   const del = ev.target.closest('[data-del-sub]');
